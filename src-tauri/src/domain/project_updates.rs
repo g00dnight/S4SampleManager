@@ -445,6 +445,8 @@ mod tests {
             &project_json,
             br#"{
   "disc": { "library_sample_path": "/tmp/S-4/browser/SAMPLES/02_USER/Kit/kick.wav" },
+  "material": { "poly": { "voices": [{ "sample_path": "/tmp/S-4/browser/SAMPLES/02_USER/Kit/kick.wav" }, [{ "sample_path": "/tmp/S-4/browser/SAMPLES/02_USER/Kit/kick.wav" }]] } },
+  "outside": { "sample_path": "/tmp/S-4/browser/SAMPLES/02_USER/Kit/kick.wav" },
   "label": "/tmp/S-4/browser/SAMPLES/02_USER/Kit/kick.wav"
 }"#,
         )
@@ -471,6 +473,7 @@ mod tests {
         let usb = tempdir().unwrap();
         let plans = tempdir().unwrap();
         let plan = ready_plan(s4.path(), usb.path(), plans.path());
+        assert_eq!(plan.project_updates[0].replacements[0].occurrences, 3);
 
         let completed = execute_project_updates(plans.path(), &plan.id, |_| {}).unwrap();
         let project_path = s4.path().join("PROJECTS/Track.s4project/project.json");
@@ -492,8 +495,11 @@ mod tests {
             completed.project_updates[0].status,
             ProjectUpdateStatus::Updated
         );
-        assert_eq!(updated.matches("/03_USB_DRIVE/Kit/kick.wav").count(), 1);
+        assert_eq!(updated.matches("/03_USB_DRIVE/Kit/kick.wav").count(), 3);
         assert!(updated.contains("\"label\": \"/tmp/S-4/browser/SAMPLES/02_USER/Kit/kick.wav\""));
+        assert!(updated.contains(
+            "\"outside\": { \"sample_path\": \"/tmp/S-4/browser/SAMPLES/02_USER/Kit/kick.wav\" }"
+        ));
         assert!(backup.contains("/02_USER/Kit/kick.wav"));
 
         let reopened = execute_project_updates(plans.path(), &plan.id, |_| {}).unwrap();

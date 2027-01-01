@@ -468,6 +468,28 @@ mod tests {
     }
 
     #[test]
+    fn cleanup_excludes_nested_poly_references_with_custom_namespaces() {
+        let s4 = tempdir().unwrap();
+        let usb = tempdir().unwrap();
+        make_roots(s4.path(), usb.path());
+        fs::write(s4.path().join("SAMPLES/Poly.wav"), b"poly").unwrap();
+        fs::write(s4.path().join("SAMPLES/Disc.wav"), b"disc").unwrap();
+        fs::write(s4.path().join("SAMPLES/Outside.wav"), b"outside").unwrap();
+        fs::write(usb.path().join("External.wav"), b"external").unwrap();
+        write_project(
+            s4.path(),
+            "PolyReferences",
+            r#"{"data":[{"material":{"poly":{"sample_path":"/tmp/S-4/browser/SAMPLES/USER_BANK/Poly.wav","voices":[{"sample_path":"/tmp/S-4/browser/SAMPLES/USER_BANK/Poly.wav"}]}}},{"disc":{"library_sample_path":"/tmp/S-4/browser/SAMPLES/USER_BANK/Disc.wav"}},{"material":{"poly":{"layers":[[{"sample_path":"/tmp/S-4/browser/SAMPLES/USB_BANK/External.wav"}]]}}}],"sample_path":"/tmp/S-4/browser/SAMPLES/USER_BANK/Outside.wav"}"#,
+        );
+
+        let scan =
+            scan_unused_samples(s4.path(), Some(usb.path()), "USER_BANK", "USB_BANK").unwrap();
+
+        assert_eq!(file_paths(&scan.internal_tree), vec!["Outside.wav"]);
+        assert!(scan.external_tree.is_empty());
+    }
+
+    #[test]
     fn scans_and_deletes_internal_samples_without_a_usb_root() {
         let s4 = tempdir().unwrap();
         fs::create_dir(s4.path().join("SAMPLES")).unwrap();
