@@ -49,9 +49,26 @@ Because this is a free, community-maintained open-source project without paid co
 > **Warning:** Always back up your S-4 drive and USB flash drive before modifying or deleting files. Copy your entire `projects/` and `samples/` folders to your computer before running any transfer or cleanup operation.
 
 1. **Connect your Torso S-4** to your computer via USB-C and enable **USB Mass Storage Mode** on the hardware (`CONFIG` -> `SYSTEM` -> `USB MASS STORAGE` -> `YES`).
-2. **Plug in your external USB flash drive** (formatted as **FAT32** for S-4 hardware compatibility) if you are migrating samples or cleaning external storage.
-3. **Launch S4 Sample Manager** and select your mounted S-4 internal drive and/or target USB drive.
-4. **TBD**
+2. **Plug in your external USB flash drive** (formatted as **FAT32** for S-4 hardware compatibility) when moving samples or cleaning USB storage.
+3. **Launch S4 Sample Manager**. Use **Choose S-4 folder** to select the mounted S-4 root—the folder that contains both `SAMPLES` and `PROJECTS`. Use **Choose USB folder** to select the root of the external USB drive. The application does not mount, eject, or format either drive.
+4. Review the **Internal storage folder** and **External USB folder** values. They normally remain `02_USER` and `03_USB_DRIVE`; change them only if your S-4 project paths use different storage-folder names. Both values must be a single folder name, not a path.
+
+### Move samples to USB
+1. Open the **Transfer samples** tab. Select a destination folder below the USB root, then scan the S-4 sample tree. Only `.wav` and `.flac` files are shown; `__MACOSX` metadata folders are ignored.
+2. Select individual files or folders. Selecting a folder includes its supported-audio descendants. Use the arrow controls to fold or unfold folders without changing their selections.
+3. Create and review the transfer plan. It shows the source-to-destination mappings, collisions, transfer total, and every affected project reference. Resolve each collision before approving the plan.
+4. Run **Copy and verify**. SSM copies each file to a temporary USB location, verifies its SHA-256 hash, then commits it to the final destination. It updates project references only after all copies have verified successfully.
+5. Run **Update project references** to rewrite matching DISC `library_sample_path` and POLY `sample_path` entries. Changed `project.json` files are backed up locally on your computer before being replaced atomically.
+6. After copying and project updates have succeeded, review the eligible source files and use **Delete listed sources** if you want to remove them from the S-4. This is never automatic. Leave **Remove empty folders** enabled to recursively remove empty folders below `SAMPLES`; the `SAMPLES` root itself is always retained.
+
+### Remove unused samples
+1. Open the **Unused samples** tab. A valid S-4 root is required because SSM scans its projects to determine which samples are in use. The USB root is optional: without it, only internal `SAMPLES` storage is reviewed.
+2. Run a scan. SSM checks every S-4 project for DISC and POLY references, then lists unused `.wav` and `.flac` files in separate internal and USB trees. The review is temporary and is cleared when you switch workflows or start another scan.
+3. Fold or unfold folders as needed, select files or folders, or use the select/deselect-all controls for each storage location.
+4. Select **Delete selected unused samples** to delete the chosen files. SSM rescans project references immediately before deletion and skips a file if it has become referenced. Keep **Remove empty folders** enabled to remove only safely empty folders below the applicable storage root.
+
+### Saved transfer plans
+Transfer plans are saved locally so an interrupted or failed transfer can be reopened and inspected. The **Saved plans** list lets you reopen a plan or remove its saved record; removing a plan record keeps its local project backups.
 ---
 
 ## Development & Building from Source
