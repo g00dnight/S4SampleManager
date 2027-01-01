@@ -1,6 +1,6 @@
 [package]
 name = "s4-sample-manager"
-version = "0.1.0"
+version = "0.1.1"
 description = "A safe sample transfer manager for Torso S-4"
 authors = ["S4SampleManager"]
 edition = "2021"
