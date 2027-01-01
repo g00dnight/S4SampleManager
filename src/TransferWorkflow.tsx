@@ -47,6 +47,8 @@ type TransferPlan = {
   project_updates: ProjectUpdatePreview[];
   total_bytes: number;
   errors: string[];
+  deleted_empty_folders: string[];
+  empty_folder_errors: string[];
 };
 
 type TransferProgress = {
@@ -91,6 +93,7 @@ export default function TransferWorkflow({
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<TransferProgress | null>(null);
   const [deletionReviewOpen, setDeletionReviewOpen] = useState(false);
+  const [removeEmptyFolders, setRemoveEmptyFolders] = useState(true);
 
   useEffect(() => {
     onWorkflowBusyChange(busy);
@@ -326,12 +329,13 @@ export default function TransferWorkflow({
     try {
       const updated = await invoke<TransferPlan>("execute_source_deletion", {
         planId: plan.id,
+        removeEmptyFolders,
       });
       setPlan(updated);
       onPlanChange(updated.id);
       setDeletionReviewOpen(false);
       setMessage(updated.status === "completed"
-        ? "Confirmed source deletion completed. USB copies and project backups remain in place."
+        ? `Confirmed source deletion completed${removeEmptyFolders ? `; ${updated.deleted_empty_folders.length} empty folder${updated.deleted_empty_folders.length === 1 ? "" : "s"} removed` : ""}. USB copies and project backups remain in place.`
         : "Source deletion stopped. Review the saved per-file outcome before retrying.");
     } catch (deletionError) {
       setError(String(deletionError));
@@ -368,7 +372,7 @@ export default function TransferWorkflow({
       {!initialPlanId && <>
       <div className="destination-row">
         <div>
-          <strong>USB destination</strong>
+          <strong>USB destination (can be USB drive root also)</strong>
           <p>{destinationFolder === null ? "No destination folder selected" : destinationFolder || "USB root"}</p>
         </div>
         <button className="secondary-button" onClick={chooseDestination} disabled={busy}>Choose folder</button>
@@ -597,7 +601,7 @@ export default function TransferWorkflow({
                 </div>
                 <button className="secondary-button" onClick={() => setDeletionReviewOpen(false)} disabled={busy}>Cancel</button>
               </div>
-              <p>These are the only source files eligible for deletion. Their USB copies and affected project updates are verified. No folders will be removed.</p>
+              <p>These are the only source files eligible for deletion. Their USB copies and affected project updates are verified.</p>
               <ul className="deletion-file-list">
                 {plan.files
                   .filter((file) => file.deletion_status !== "not_eligible")
@@ -608,6 +612,15 @@ export default function TransferWorkflow({
                     </li>
                   ))}
               </ul>
+              <label className="folder-removal-option">
+                <input
+                  type="checkbox"
+                  checked={removeEmptyFolders}
+                  onChange={(event) => setRemoveEmptyFolders(event.target.checked)}
+                  disabled={busy}
+                />
+                Remove empty source folders after deletion
+              </label>
               <div className="deletion-actions">
                 <button className="secondary-button" onClick={() => setDeletionReviewOpen(false)} disabled={busy}>Keep sources</button>
                 <button

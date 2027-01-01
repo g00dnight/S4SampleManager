@@ -1,8 +1,16 @@
 use std::{
+    cmp::Reverse,
     fs::{self, OpenOptions},
+    io::ErrorKind,
     path::{Component, Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct EmptyFolderRemovalResult {
+    pub deleted_paths: Vec<String>,
+    pub failed_paths: Vec<(String, String)>,
+}
 
 fn require_real_directory(path: &Path, label: &str) -> Result<PathBuf, String> {
     let metadata = fs::symlink_metadata(path)
@@ -180,6 +188,83 @@ pub fn destination_collision(
     Ok(None)
 }
 
+pub fn remove_empty_sample_directories(
+    root: &Path,
+    deleted_files: &[String],
+) -> Result<EmptyFolderRemovalResult, String> {
+    let root = require_real_directory(root, "sample storage root")?;
+    let mut directories = std::collections::BTreeSet::new();
+    for deleted_file in deleted_files {
+        let relative_path = super::models::SampleRelativePath::new(deleted_file)?;
+        let mut current = root.join(relative_path.as_str());
+        while let Some(parent) = current.parent() {
+            if parent == root.as_path() || parent == current {
+                break;
+            }
+            directories.insert(parent.to_path_buf());
+            current = parent.to_path_buf();
+        }
+    }
+
+    let mut directories: Vec<_> = directories.into_iter().collect();
+    directories.sort_by_key(|path| Reverse(path.components().count()));
+    let mut result = EmptyFolderRemovalResult::default();
+    for directory in directories {
+        if directory == root {
+            continue;
+        }
+        let relative_path = match directory.strip_prefix(&root) {
+            Ok(relative) => path_to_slash_string(relative)?,
+            Err(_) => continue,
+        };
+        let metadata = match fs::symlink_metadata(&directory) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(error) => {
+                result.failed_paths.push((
+                    relative_path,
+                    format!("Cannot inspect empty folder: {error}"),
+                ));
+                continue;
+            }
+        };
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            continue;
+        }
+        let canonical = match fs::canonicalize(&directory) {
+            Ok(canonical) if canonical.starts_with(&root) => canonical,
+            Ok(_) => {
+                result.failed_paths.push((
+                    relative_path,
+                    "Empty folder resolves outside its storage root".to_owned(),
+                ));
+                continue;
+            }
+            Err(error) => {
+                result.failed_paths.push((
+                    relative_path,
+                    format!("Cannot resolve empty folder: {error}"),
+                ));
+                continue;
+            }
+        };
+        match fs::remove_dir(canonical) {
+            Ok(()) => result.deleted_paths.push(relative_path),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty
+                ) => {}
+            Err(error) => result.failed_paths.push((
+                relative_path,
+                format!("Cannot remove empty folder: {error}"),
+            )),
+        }
+    }
+
+    Ok(result)
+}
+
 fn path_to_slash_string(path: &Path) -> Result<String, String> {
     path.components()
         .map(|component| {
@@ -221,6 +306,41 @@ mod tests {
             fs::canonicalize(usb.path()).unwrap()
         );
         assert!(fs::read_dir(usb.path()).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn removes_only_empty_ancestors_of_deleted_files() {
+        let root = tempdir().unwrap();
+        fs::create_dir_all(root.path().join("Kit/OneShots")).unwrap();
+        fs::create_dir_all(root.path().join("Keep")).unwrap();
+        fs::write(root.path().join("Kit/OneShots/kick.wav"), b"kick").unwrap();
+        fs::write(root.path().join("Keep/keep.wav"), b"keep").unwrap();
+        fs::remove_file(root.path().join("Kit/OneShots/kick.wav")).unwrap();
+
+        let result =
+            remove_empty_sample_directories(root.path(), &["Kit/OneShots/kick.wav".to_owned()])
+                .unwrap();
+
+        assert_eq!(result.deleted_paths, vec!["Kit/OneShots", "Kit"]);
+        assert!(result.failed_paths.is_empty());
+        assert!(root.path().join("Keep").is_dir());
+        assert!(root.path().is_dir());
+    }
+
+    #[test]
+    fn never_removes_the_sample_storage_root() {
+        let s4 = tempdir().unwrap();
+        make_s4_root(s4.path());
+        let samples = s4.path().join("SAMPLES");
+        fs::write(samples.join("last-sample.wav"), b"audio").unwrap();
+        fs::remove_file(samples.join("last-sample.wav")).unwrap();
+
+        let result =
+            remove_empty_sample_directories(&samples, &["last-sample.wav".to_owned()]).unwrap();
+
+        assert!(result.deleted_paths.is_empty());
+        assert!(result.failed_paths.is_empty());
+        assert!(samples.is_dir());
     }
 
     #[test]

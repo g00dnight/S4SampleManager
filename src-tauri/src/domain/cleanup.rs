@@ -62,6 +62,7 @@ pub fn delete_unused_samples(
     internal_storage_folder: &str,
     external_storage_folder: &str,
     selections: &[CleanupSelection],
+    remove_empty_folders: bool,
     mut emit_progress: impl FnMut(CleanupProgress),
 ) -> Result<CleanupDeletionResult, String> {
     let internal_storage_folder = StorageFolderSegment::new(internal_storage_folder.to_owned())?;
@@ -252,6 +253,51 @@ pub fn delete_unused_samples(
             completed_items: index + 1,
             total_items,
         });
+    }
+
+    if remove_empty_folders {
+        for storage in [CleanupStorage::Internal, CleanupStorage::External] {
+            let deleted_files: Vec<_> = result
+                .deleted_paths
+                .iter()
+                .filter(|item| item.storage == storage)
+                .map(|item| item.relative_path.clone())
+                .collect();
+            if deleted_files.is_empty() {
+                continue;
+            }
+            let root = match storage {
+                CleanupStorage::Internal => s4_root.join("SAMPLES"),
+                CleanupStorage::External => match &usb_root {
+                    Some(usb_root) => usb_root.clone(),
+                    None => continue,
+                },
+            };
+            let folder_result = filesystem::remove_empty_sample_directories(&root, &deleted_files)?;
+            result
+                .deleted_empty_folders
+                .extend(
+                    folder_result
+                        .deleted_paths
+                        .into_iter()
+                        .map(|relative_path| CleanupItem {
+                            storage,
+                            relative_path,
+                        }),
+                );
+            result
+                .empty_folder_errors
+                .extend(
+                    folder_result
+                        .failed_paths
+                        .into_iter()
+                        .map(|(relative_path, error)| CleanupFailedItem {
+                            storage,
+                            relative_path,
+                            error,
+                        }),
+                );
+        }
     }
 
     Ok(result)
@@ -538,6 +584,7 @@ mod tests {
                 storage: CleanupStorage::Internal,
                 relative_path: "Unused.wav".to_owned(),
             }],
+            true,
             |_| {},
         )
         .unwrap();
@@ -570,6 +617,7 @@ mod tests {
                 storage: CleanupStorage::External,
                 relative_path: "Unused.wav".to_owned(),
             }],
+            true,
             |_| {},
         );
 
@@ -602,6 +650,7 @@ mod tests {
                 storage: CleanupStorage::Internal,
                 relative_path: "NewlyUsed.wav".to_owned(),
             }],
+            true,
             |_| {},
         )
         .unwrap();
@@ -644,6 +693,7 @@ mod tests {
                     relative_path: "Folder".to_owned(),
                 },
             ],
+            true,
             |_| {},
         )
         .unwrap();
@@ -663,6 +713,59 @@ mod tests {
         assert!(s4.path().join("SAMPLES/Folder").is_dir());
         assert!(s4.path().join("SAMPLES/Folder/notes.txt").is_file());
         assert!(s4.path().join("outside.wav").is_file());
+    }
+
+    #[test]
+    fn optionally_removes_empty_cleanup_folder_ancestors() {
+        let s4 = tempdir().unwrap();
+        let usb = tempdir().unwrap();
+        make_roots(s4.path(), usb.path());
+        fs::create_dir_all(s4.path().join("SAMPLES/Kit/OneShots")).unwrap();
+        fs::write(s4.path().join("SAMPLES/Kit/OneShots/kick.wav"), b"audio").unwrap();
+
+        let result = delete_unused_samples(
+            s4.path(),
+            Some(usb.path()),
+            "02_USER",
+            "03_USB_DRIVE",
+            &[CleanupSelection {
+                storage: CleanupStorage::Internal,
+                relative_path: "Kit".to_owned(),
+            }],
+            true,
+            |_| {},
+        )
+        .unwrap();
+
+        assert_eq!(result.deleted_empty_folders.len(), 2);
+        assert!(!s4.path().join("SAMPLES/Kit").exists());
+        assert!(s4.path().join("SAMPLES").is_dir());
+    }
+
+    #[test]
+    fn keeps_empty_cleanup_folders_when_removal_is_disabled() {
+        let s4 = tempdir().unwrap();
+        let usb = tempdir().unwrap();
+        make_roots(s4.path(), usb.path());
+        fs::create_dir_all(s4.path().join("SAMPLES/Kit")).unwrap();
+        fs::write(s4.path().join("SAMPLES/Kit/kick.wav"), b"audio").unwrap();
+
+        let result = delete_unused_samples(
+            s4.path(),
+            Some(usb.path()),
+            "02_USER",
+            "03_USB_DRIVE",
+            &[CleanupSelection {
+                storage: CleanupStorage::Internal,
+                relative_path: "Kit".to_owned(),
+            }],
+            false,
+            |_| {},
+        )
+        .unwrap();
+
+        assert!(result.deleted_empty_folders.is_empty());
+        assert!(s4.path().join("SAMPLES/Kit").is_dir());
     }
 
     #[cfg(unix)]
@@ -690,6 +793,7 @@ mod tests {
                 storage: CleanupStorage::Internal,
                 relative_path: "linked.wav".to_owned(),
             }],
+            true,
             |_| {},
         )
         .unwrap();
@@ -727,6 +831,7 @@ mod tests {
                     relative_path: "B.wav".to_owned(),
                 },
             ],
+            true,
             |progress| {
                 if progress.current_item == "internal/A.wav" && !changed_candidate {
                     changed_candidate = true;

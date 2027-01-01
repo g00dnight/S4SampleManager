@@ -65,6 +65,7 @@ pub async fn delete_unused_samples(
     internal_storage_folder: String,
     external_storage_folder: String,
     selections: Vec<CleanupSelection>,
+    remove_empty_folders: bool,
 ) -> Result<CleanupDeletionResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         cleanup::delete_unused_samples(
@@ -73,6 +74,7 @@ pub async fn delete_unused_samples(
             &internal_storage_folder,
             &external_storage_folder,
             &selections,
+            remove_empty_folders,
             |progress| {
                 let _ = app.emit("cleanup-progress", progress);
             },
@@ -173,10 +175,11 @@ pub async fn execute_project_updates(
 pub async fn execute_source_deletion(
     app: AppHandle,
     plan_id: String,
+    remove_empty_folders: bool,
 ) -> Result<TransferPlan, String> {
     let directory = plans_directory(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        deletion::execute_source_deletion(&directory, &plan_id, |progress| {
+        deletion::execute_source_deletion(&directory, &plan_id, remove_empty_folders, |progress| {
             let _ = app.emit("transfer-progress", progress);
         })
     })

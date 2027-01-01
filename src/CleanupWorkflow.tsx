@@ -30,6 +30,8 @@ type CleanupDeletionResult = {
   deleted_paths: CleanupItem[];
   skipped_referenced_paths: CleanupItem[];
   failed_items: CleanupFailedItem[];
+  deleted_empty_folders: CleanupItem[];
+  empty_folder_errors: CleanupFailedItem[];
 };
 
 type CleanupProgress = {
@@ -66,6 +68,7 @@ export default function CleanupWorkflow({
   const [message, setMessage] = useState("Scan the selected storage locations to review unreferenced WAV and FLAC files.");
   const [progress, setProgress] = useState<CleanupProgress | null>(null);
   const [deletionResult, setDeletionResult] = useState<CleanupDeletionResult | null>(null);
+  const [removeEmptyFolders, setRemoveEmptyFolders] = useState(true);
 
   useEffect(() => {
     onWorkflowBusyChange(busy);
@@ -128,11 +131,12 @@ export default function CleanupWorkflow({
         internalStorageFolder,
         externalStorageFolder,
         selections,
+        removeEmptyFolders,
       });
       setDeletionResult(result);
       setScan(null);
       setSelectedPaths({ internal: new Set(), external: new Set() });
-      setMessage(`Cleanup finished: ${result.deleted_paths.length} deleted, ${result.skipped_referenced_paths.length} skipped as referenced, ${result.failed_items.length} failed.`);
+      setMessage(`Cleanup finished: ${result.deleted_paths.length} deleted, ${result.skipped_referenced_paths.length} skipped as referenced, ${result.failed_items.length} failed${removeEmptyFolders ? `, ${result.deleted_empty_folders.length} empty folder${result.deleted_empty_folders.length === 1 ? "" : "s"} removed` : ""}.`);
     } catch (deleteError) {
       setError(String(deleteError));
       setMessage("Cleanup deletion did not complete.");
@@ -224,7 +228,15 @@ export default function CleanupWorkflow({
             {selectedFileCount} unused file{selectedFileCount === 1 ? "" : "s"} selected.
           </p>
           <div className="cleanup-delete-row">
-            <p>Folder selections expand to supported audio files only; folders are never deleted.</p>
+            <label className="folder-removal-option">
+              <input
+                type="checkbox"
+                checked={removeEmptyFolders}
+                onChange={(event) => setRemoveEmptyFolders(event.target.checked)}
+                disabled={busy}
+              />
+              Remove empty folders after deletion
+            </label>
             <button
               className="primary-button danger-button"
               onClick={() => void deleteSelectedSamples()}
@@ -251,7 +263,7 @@ export default function CleanupWorkflow({
       {deletionResult && (
         <section className="cleanup-results" aria-labelledby="cleanup-results-heading" role="status">
           <h3 id="cleanup-results-heading">Deletion results</h3>
-          <p>{deletionResult.deleted_paths.length} deleted · {deletionResult.skipped_referenced_paths.length} skipped as referenced · {deletionResult.failed_items.length} failed</p>
+          <p>{deletionResult.deleted_paths.length} deleted · {deletionResult.skipped_referenced_paths.length} skipped as referenced · {deletionResult.failed_items.length} failed · {deletionResult.deleted_empty_folders.length} empty folder{deletionResult.deleted_empty_folders.length === 1 ? "" : "s"} removed</p>
           {deletionResult.deleted_paths.length > 0 && (
             <ResultList title="Deleted" items={deletionResult.deleted_paths} />
           )}
@@ -263,6 +275,22 @@ export default function CleanupWorkflow({
               <h4>Failed or unsafe</h4>
               <ul>
                 {deletionResult.failed_items.map((item, index) => (
+                  <li key={`${item.storage}-${item.relative_path}-${index}`}>
+                    <code>{storageLabel(item.storage)}/{item.relative_path}</code>
+                    <span>{item.error}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {deletionResult.deleted_empty_folders.length > 0 && (
+            <ResultList title="Empty folders removed" items={deletionResult.deleted_empty_folders} />
+          )}
+          {deletionResult.empty_folder_errors.length > 0 && (
+            <div className="cleanup-result-group">
+              <h4>Empty folders not removed</h4>
+              <ul>
+                {deletionResult.empty_folder_errors.map((item, index) => (
                   <li key={`${item.storage}-${item.relative_path}-${index}`}>
                     <code>{storageLabel(item.storage)}/{item.relative_path}</code>
                     <span>{item.error}</span>

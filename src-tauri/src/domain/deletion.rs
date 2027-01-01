@@ -12,6 +12,7 @@ use super::{
 pub fn execute_source_deletion(
     plans_directory: &Path,
     plan_id: &str,
+    remove_empty_folders: bool,
     mut report_progress: impl FnMut(TransferProgress),
 ) -> Result<TransferPlan, String> {
     let mut plan = plan_store::load(plans_directory, plan_id)?;
@@ -248,6 +249,24 @@ pub fn execute_source_deletion(
     }) {
         return Err("Not all eligible sources were deleted".to_owned());
     }
+    if remove_empty_folders {
+        let deleted_sources: Vec<_> = plan
+            .files
+            .iter()
+            .filter(|file| file.deletion_status == SourceDeletionStatus::Deleted)
+            .map(|file| file.mapping.source.as_str().to_owned())
+            .collect();
+        let folder_result = filesystem::remove_empty_sample_directories(
+            &plan.s4_root.as_path().join("SAMPLES"),
+            &deleted_sources,
+        )?;
+        plan.deleted_empty_folders = folder_result.deleted_paths;
+        plan.empty_folder_errors = folder_result
+            .failed_paths
+            .into_iter()
+            .map(|(path, error)| format!("{path}: {error}"))
+            .collect();
+    }
     plan.status = TransferPlanStatus::Completed;
     plan_store::save(plans_directory, &plan)?;
     report_progress(deletion_progress(&plan, "", total_items, total_items, None));
@@ -364,13 +383,15 @@ mod tests {
         let plan = ready_plan(s4.path(), usb.path(), plans.path());
         let source = s4.path().join("SAMPLES/Kit/kick.wav");
 
-        let completed = execute_source_deletion(plans.path(), &plan.id, |_| {}).unwrap();
+        let completed = execute_source_deletion(plans.path(), &plan.id, true, |_| {}).unwrap();
         assert_eq!(completed.status, TransferPlanStatus::Completed);
         assert!(!source.exists());
         assert_eq!(
             fs::read(usb.path().join("Kit/kick.wav")).unwrap(),
             b"kick-data"
         );
+        assert!(!s4.path().join("SAMPLES/Kit").exists());
+        assert_eq!(completed.deleted_empty_folders, vec!["Kit"]);
     }
 
     #[test]
@@ -385,12 +406,13 @@ mod tests {
         plan.files[0].deletion_status = SourceDeletionStatus::Deleting;
         plan_store::save(plans.path(), &plan).unwrap();
 
-        let recovered = execute_source_deletion(plans.path(), &plan.id, |_| {}).unwrap();
+        let recovered = execute_source_deletion(plans.path(), &plan.id, false, |_| {}).unwrap();
         assert_eq!(recovered.status, TransferPlanStatus::Completed);
         assert_eq!(
             recovered.files[0].deletion_status,
             SourceDeletionStatus::Deleted
         );
+        assert!(s4.path().join("SAMPLES/Kit").is_dir());
     }
 
     #[test]
@@ -402,7 +424,7 @@ mod tests {
         let source = s4.path().join("SAMPLES/Kit/kick.wav");
         fs::write(usb.path().join("Kit/kick.wav"), b"tampered").unwrap();
 
-        let failed = execute_source_deletion(plans.path(), &plan.id, |_| {}).unwrap();
+        let failed = execute_source_deletion(plans.path(), &plan.id, true, |_| {}).unwrap();
         assert_ne!(failed.status, TransferPlanStatus::Completed);
         assert!(source.exists());
     }

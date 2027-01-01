@@ -158,6 +158,8 @@ h2 { margin-bottom: 6px; font-size: 17px; letter-spacing: -0.02em; }
 .deletion-file-list code { color: #e0d6d1; font-size: 10px; overflow-wrap: anywhere; }
 .deletion-file-list span { flex-shrink: 0; color: #aaa09b; font-size: 10px; }
 .deletion-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+.folder-removal-option { display: flex; align-items: center; gap: 8px; margin-top: 14px; color: #d3c3bd; font-size: 11px; }
+.folder-removal-option input { accent-color: #ef8851; }
 .danger-button { background: #dd694d; color: #1d100d; }
 .danger-button:hover:not(:disabled) { background: #f27b5d; }
 .cleanup-workflow { margin-top: 20px; }
@@ -174,7 +176,7 @@ h2 { margin-bottom: 6px; font-size: 17px; letter-spacing: -0.02em; }
 .cleanup-tree { max-height: 330px; padding: 8px; }
 .cleanup-selection-summary { grid-column: 1 / -1; margin: 0; color: #a7a5a1; font-size: 11px; }
 .cleanup-delete-row { display: flex; grid-column: 1 / -1; align-items: center; justify-content: space-between; gap: 14px; padding-top: 12px; border-top: 1px solid #303136; }
-.cleanup-delete-row p { margin: 0; color: #a7a5a1; font-size: 11px; line-height: 1.5; }
+.cleanup-delete-row .folder-removal-option { margin: 0; color: #a7a5a1; }
 .cleanup-results { margin-top: 16px; padding: 14px; border: 1px solid #34353a; border-radius: 10px; background: #141519; }
 .cleanup-results h3 { margin: 0 0 7px; font-size: 14px; }
 .cleanup-results > p { margin-bottom: 12px; color: #aaa9a5; font-size: 11px; }

@@ -258,6 +258,8 @@ pub struct CleanupDeletionResult {
     pub deleted_paths: Vec<CleanupItem>,
     pub skipped_referenced_paths: Vec<CleanupItem>,
     pub failed_items: Vec<CleanupFailedItem>,
+    pub deleted_empty_folders: Vec<CleanupItem>,
+    pub empty_folder_errors: Vec<CleanupFailedItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -374,6 +376,10 @@ pub struct TransferPlan {
     pub total_bytes: u64,
     pub status: TransferPlanStatus,
     pub errors: Vec<String>,
+    #[serde(default)]
+    pub deleted_empty_folders: Vec<String>,
+    #[serde(default)]
+    pub empty_folder_errors: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -433,6 +439,8 @@ impl TransferPlan {
             total_bytes: 0,
             status: TransferPlanStatus::Draft,
             errors: Vec::new(),
+            deleted_empty_folders: Vec::new(),
+            empty_folder_errors: Vec::new(),
         }
     }
 }
