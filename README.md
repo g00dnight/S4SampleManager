@@ -68,6 +68,7 @@ Because this is a free, community-maintained open-source project without paid co
 
 ### Saved transfer plans
 Transfer plans are saved locally so an interrupted or failed transfer can be reopened and inspected. The **Saved plans** list lets you reopen a plan or remove its saved record; removing a plan record keeps its local project backups.
+
 ---
 
 ## Development & Building from Source
