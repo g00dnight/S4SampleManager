@@ -446,6 +446,33 @@ mod tests {
     }
 
     #[test]
+    fn unused_sample_scan_skips_double_underscore_macosx_directories_in_both_storage_locations() {
+        let s4 = tempdir().unwrap();
+        let usb = tempdir().unwrap();
+        make_roots(s4.path(), usb.path());
+        fs::create_dir_all(s4.path().join("SAMPLES/__MACOSX/Nested/__MACOSX")).unwrap();
+        fs::create_dir_all(usb.path().join("__MACOSX/Nested")).unwrap();
+        fs::write(s4.path().join("SAMPLES/Keep.wav"), b"keep").unwrap();
+        fs::write(s4.path().join("SAMPLES/__MACOSX/Hidden.wav"), b"hidden").unwrap();
+        fs::write(
+            s4.path().join("SAMPLES/__MACOSX/Nested/__MACOSX/Deep.flac"),
+            b"deep",
+        )
+        .unwrap();
+        fs::write(usb.path().join("Visible.flac"), b"visible").unwrap();
+        fs::write(usb.path().join("__MACOSX/Hidden.wav"), b"hidden").unwrap();
+        fs::write(usb.path().join("__MACOSX/Nested/Deep.wav"), b"deep").unwrap();
+
+        let scan =
+            scan_unused_samples(s4.path(), Some(usb.path()), "02_USER", "03_USB_DRIVE").unwrap();
+
+        assert_eq!(file_paths(&scan.internal_tree), vec!["Keep.wav"]);
+        assert_eq!(scan.internal_file_count, 1);
+        assert_eq!(file_paths(&scan.external_tree), vec!["Visible.flac"]);
+        assert_eq!(scan.external_file_count, 1);
+    }
+
+    #[test]
     fn custom_storage_names_are_matched_without_treating_defaults_as_used() {
         let s4 = tempdir().unwrap();
         let usb = tempdir().unwrap();

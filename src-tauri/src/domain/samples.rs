@@ -50,6 +50,9 @@ fn scan_directory(directory: &Path, parent_relative: &str) -> Result<Vec<SampleT
         }
 
         if metadata.is_dir() {
+            if name == "__MACOSX" {
+                continue;
+            }
             let relative = relative_path(parent_relative, &name);
             let safe_relative = SampleRelativePath::new(&relative)?;
             let children = scan_directory(&entry.path(), safe_relative.as_str())?;
@@ -227,6 +230,38 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["Kit/a.WAV", "Kit/b.flac"]
         );
+    }
+
+    #[test]
+    fn skips_double_underscore_macosx_directories_and_descendants_during_transfer_scanning() {
+        let s4 = tempdir().unwrap();
+        make_s4_root(s4.path());
+        fs::create_dir_all(s4.path().join("SAMPLES/__MACOSX/Nested/__MACOSX")).unwrap();
+        fs::create_dir_all(s4.path().join("SAMPLES/Kit/__MACOSX/Nested")).unwrap();
+        fs::write(s4.path().join("SAMPLES/Keep.wav"), b"keep").unwrap();
+        fs::write(s4.path().join("SAMPLES/__MACOSX/Hidden.wav"), b"hidden").unwrap();
+        fs::write(
+            s4.path().join("SAMPLES/__MACOSX/Nested/__MACOSX/Deep.wav"),
+            b"deep",
+        )
+        .unwrap();
+        fs::write(s4.path().join("SAMPLES/Kit/Visible.flac"), b"visible").unwrap();
+        fs::write(
+            s4.path().join("SAMPLES/Kit/__MACOSX/Nested/Hidden.wav"),
+            b"hidden",
+        )
+        .unwrap();
+
+        let tree = scan_sample_tree(s4.path()).unwrap();
+        let selected = expand_selection(s4.path(), &["Kit".to_owned()]).unwrap();
+
+        assert_eq!(tree.len(), 2);
+        assert_eq!(tree[0].path, "Keep.wav");
+        assert_eq!(tree[1].path, "Kit");
+        assert_eq!(tree[1].children.len(), 1);
+        assert_eq!(tree[1].children[0].path, "Kit/Visible.flac");
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].0.as_str(), "Kit/Visible.flac");
     }
 
     #[cfg(unix)]
