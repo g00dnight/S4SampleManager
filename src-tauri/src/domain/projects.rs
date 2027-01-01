@@ -75,31 +75,39 @@ fn insert_used_reference(reference: &str, prefix: &str, paths: &mut BTreeSet<Str
     }
 }
 
-fn visit_supported_references(value: &Value, inside_poly: bool, visitor: &mut impl FnMut(&str)) {
+fn visit_supported_references(
+    value: &Value,
+    inside_supported_device: bool,
+    visitor: &mut impl FnMut(&str),
+) {
     match value {
         Value::Object(object) => {
             for (key, child) in object {
-                if is_supported_sample_path_key(key, inside_poly) {
+                if is_supported_sample_path_key(key, inside_supported_device) {
                     if let Some(reference) = child.as_str() {
                         visitor(reference);
                     }
                 }
-                let child_inside_poly =
-                    inside_poly || (key == "poly" && matches!(child, Value::Object(_)));
-                visit_supported_references(child, child_inside_poly, visitor);
+                let child_inside_supported_device = inside_supported_device
+                    || (is_supported_device_key(key) && matches!(child, Value::Object(_)));
+                visit_supported_references(child, child_inside_supported_device, visitor);
             }
         }
         Value::Array(values) => {
             for child in values {
-                visit_supported_references(child, inside_poly, visitor);
+                visit_supported_references(child, inside_supported_device, visitor);
             }
         }
         _ => {}
     }
 }
 
-fn is_supported_sample_path_key(key: &str, inside_poly: bool) -> bool {
-    key == "library_sample_path" || (inside_poly && key == "sample_path")
+fn is_supported_device_key(key: &str) -> bool {
+    matches!(key, "poly" | "tape")
+}
+
+fn is_supported_sample_path_key(key: &str, inside_supported_device: bool) -> bool {
+    key == "library_sample_path" || (inside_supported_device && key == "sample_path")
 }
 
 pub fn scan_project_references(
@@ -282,11 +290,15 @@ struct JsonPathRewriter<'a> {
 }
 
 impl JsonPathRewriter<'_> {
-    fn parse_value(&mut self, inside_poly: bool, is_sample_reference: bool) -> Result<(), String> {
+    fn parse_value(
+        &mut self,
+        inside_supported_device: bool,
+        is_sample_reference: bool,
+    ) -> Result<(), String> {
         self.skip_whitespace();
         match self.contents.get(self.offset).copied() {
-            Some(b'{') => self.parse_object(inside_poly),
-            Some(b'[') => self.parse_array(inside_poly),
+            Some(b'{') => self.parse_object(inside_supported_device),
+            Some(b'[') => self.parse_array(inside_supported_device),
             Some(b'"') => {
                 let (value, range) = self.parse_string()?;
                 if is_sample_reference {
@@ -305,7 +317,7 @@ impl JsonPathRewriter<'_> {
         }
     }
 
-    fn parse_object(&mut self, inside_poly: bool) -> Result<(), String> {
+    fn parse_object(&mut self, inside_supported_device: bool) -> Result<(), String> {
         self.offset += 1;
         self.skip_whitespace();
         if self.consume_if(b'}') {
@@ -318,10 +330,11 @@ impl JsonPathRewriter<'_> {
             self.skip_whitespace();
             self.expect(b':')?;
             self.skip_whitespace();
-            let child_inside_poly = inside_poly || (key == "poly" && self.peek() == Some(b'{'));
+            let child_inside_supported_device = inside_supported_device
+                || (is_supported_device_key(&key) && self.peek() == Some(b'{'));
             self.parse_value(
-                child_inside_poly,
-                is_supported_sample_path_key(&key, inside_poly),
+                child_inside_supported_device,
+                is_supported_sample_path_key(&key, inside_supported_device),
             )?;
             self.skip_whitespace();
             if self.consume_if(b'}') {
@@ -467,7 +480,7 @@ mod tests {
     }
 
     #[test]
-    fn previews_repeated_disc_and_nested_poly_references_but_not_other_sample_paths() {
+    fn previews_disc_poly_and_tape_references_but_not_other_sample_paths() {
         let projects = tempdir().unwrap();
         make_project_root(projects.path());
         let old_path = "/tmp/S-4/browser/SAMPLES/USER_BANK/Kit/kick.wav";
@@ -475,7 +488,7 @@ mod tests {
         fs::write(
             project_path,
             format!(
-                r#"{{"data":[{{"disc":{{"library_sample_path":"{old_path}"}},"material":{{"poly":{{"sample_path":"{old_path}","voices":[{{"sample_path":"{old_path}"}},[{{"sample_path":"{old_path}"}}]]}}}}}}],"sample_path":"{old_path}","outside":{{"sample_path":"{old_path}"}}}}"#
+                r#"{{"data":[{{"disc":{{"library_sample_path":"{old_path}"}},"material":{{"poly":{{"sample_path":"{old_path}","voices":[{{"sample_path":"{old_path}"}},[{{"sample_path":"{old_path}"}}]]}}}}}},{{"material":{{"tape":{{"sample_path":"{old_path}","tracks":[{{"sample_path":"{old_path}"}},[{{"sample_path":"{old_path}"}}]]}}}}}}],"sample_path":"{old_path}","outside":{{"sample_path":"{old_path}"}}}}"#
             ),
         )
         .unwrap();
@@ -489,7 +502,7 @@ mod tests {
         let previews = scan_project_references(projects.path(), &[mapping]).unwrap();
 
         assert_eq!(previews.len(), 1);
-        assert_eq!(previews[0].replacements[0].occurrences, 4);
+        assert_eq!(previews[0].replacements[0].occurrences, 7);
         assert_eq!(
             previews[0].replacements[0].new_path,
             "/tmp/S-4/browser/SAMPLES/USB_BANK/Archive/kick.wav"
@@ -530,11 +543,11 @@ mod tests {
     }
 
     #[test]
-    fn rewrites_poly_sample_paths_without_changing_non_poly_fields_or_formatting() {
+    fn rewrites_poly_and_tape_sample_paths_without_changing_other_fields_or_formatting() {
         let old_path = "/tmp/S-4/browser/SAMPLES/USER_BANK/Kit/kick.wav";
         let new_path = "/tmp/S-4/browser/SAMPLES/USB_BANK/Archive/kick.wav";
         let original = format!(
-            "{{\n  \"data\" : [{{\n    \"disc\" : {{ \"library_sample_path\" : \"{old_path}\" }},\n    \"material\" : {{ \"poly\" : {{\n      \"sample_path\" : \"{old_path}\",\n      \"voices\" : [{{\"sample_path\":\"{old_path}\"}}, [{{\"sample_path\":\"{old_path}\"}}]]\n    }} }}\n  }}],\n  \"sample_path\" : \"{old_path}\",\n  \"outside\" : {{ \"sample_path\" : \"{old_path}\" }},\n  \"label\" : \"{old_path}\"\n}}"
+            "{{\n  \"data\" : [{{\n    \"disc\" : {{ \"library_sample_path\" : \"{old_path}\" }},\n    \"material\" : {{ \"poly\" : {{\n      \"sample_path\" : \"{old_path}\",\n      \"voices\" : [{{\"sample_path\":\"{old_path}\"}}, [{{\"sample_path\":\"{old_path}\"}}]]\n    }} }}\n  }}, {{\n    \"material\" : {{ \"tape\" : {{\n      \"sample_path\" : \"{old_path}\",\n      \"tracks\" : [{{\"sample_path\":\"{old_path}\"}}, [{{\"sample_path\":\"{old_path}\"}}]]\n    }} }}\n  }}],\n  \"sample_path\" : \"{old_path}\",\n  \"outside\" : {{ \"sample_path\" : \"{old_path}\" }},\n  \"label\" : \"{old_path}\"\n}}"
         );
         let replacements = HashMap::from([(old_path.to_owned(), new_path.to_owned())]);
 
@@ -542,8 +555,8 @@ mod tests {
             rewrite_library_sample_paths(original.as_bytes(), &replacements).unwrap();
         let rewritten = String::from_utf8(rewritten).unwrap();
 
-        assert_eq!(counts[old_path], 4);
-        assert_eq!(rewritten.matches(new_path).count(), 4);
+        assert_eq!(counts[old_path], 7);
+        assert_eq!(rewritten.matches(new_path).count(), 7);
         assert_eq!(rewritten.matches(old_path).count(), 3);
         assert!(rewritten
             .contains("\"sample_path\" : \"/tmp/S-4/browser/SAMPLES/USER_BANK/Kit/kick.wav\""));

@@ -541,18 +541,20 @@ mod tests {
     }
 
     #[test]
-    fn cleanup_excludes_nested_poly_references_with_custom_namespaces() {
+    fn cleanup_excludes_nested_poly_and_tape_references_with_custom_namespaces() {
         let s4 = tempdir().unwrap();
         let usb = tempdir().unwrap();
         make_roots(s4.path(), usb.path());
         fs::write(s4.path().join("SAMPLES/Poly.wav"), b"poly").unwrap();
         fs::write(s4.path().join("SAMPLES/Disc.wav"), b"disc").unwrap();
+        fs::write(s4.path().join("SAMPLES/Tape.wav"), b"tape").unwrap();
         fs::write(s4.path().join("SAMPLES/Outside.wav"), b"outside").unwrap();
         fs::write(usb.path().join("External.wav"), b"external").unwrap();
+        fs::write(usb.path().join("TapeExternal.wav"), b"tape external").unwrap();
         write_project(
             s4.path(),
             "PolyReferences",
-            r#"{"data":[{"material":{"poly":{"sample_path":"/tmp/S-4/browser/SAMPLES/USER_BANK/Poly.wav","voices":[{"sample_path":"/tmp/S-4/browser/SAMPLES/USER_BANK/Poly.wav"}]}}},{"disc":{"library_sample_path":"/tmp/S-4/browser/SAMPLES/USER_BANK/Disc.wav"}},{"material":{"poly":{"layers":[[{"sample_path":"/tmp/S-4/browser/SAMPLES/USB_BANK/External.wav"}]]}}}],"sample_path":"/tmp/S-4/browser/SAMPLES/USER_BANK/Outside.wav"}"#,
+            r#"{"data":[{"material":{"poly":{"sample_path":"/tmp/S-4/browser/SAMPLES/USER_BANK/Poly.wav","voices":[{"sample_path":"/tmp/S-4/browser/SAMPLES/USER_BANK/Poly.wav"}]}}},{"disc":{"library_sample_path":"/tmp/S-4/browser/SAMPLES/USER_BANK/Disc.wav"}},{"material":{"poly":{"layers":[[{"sample_path":"/tmp/S-4/browser/SAMPLES/USB_BANK/External.wav"}]]}}},{"material":{"tape":{"sample_path":"/tmp/S-4/browser/SAMPLES/USER_BANK/Tape.wav","tracks":[[{"sample_path":"/tmp/S-4/browser/SAMPLES/USB_BANK/TapeExternal.wav"}]]}}}],"sample_path":"/tmp/S-4/browser/SAMPLES/USER_BANK/Outside.wav"}"#,
         );
 
         let scan =
