@@ -46,8 +46,7 @@ Because this is a free, community-maintained open-source project without paid co
 ---
 
 ## Usage Guide
-> **Warning:** Always back up your S-4 drive and USB flash drive before modifying or deleting files. Copy your entire `projects/` and `samples/` folders to your computer before running any transfer or cleanup operation.
-
+> **Warning:** I checked it on my Ubuntu 26.04 and it didn't brick my S4 and that's good :) Nevertheless, always back up your S-4 drive and USB flash drive before modifying or deleting files. Copy your entire `projects/` and `samples/` folders to your computer before running any transfer or cleanup operation. 
 1. **Connect your Torso S-4** to your computer via USB-C and enable **USB Mass Storage Mode** on the hardware (`CONFIG` -> `SYSTEM` -> `USB MASS STORAGE` -> `YES`).
 2. **Plug in your external USB flash drive** (formatted as **FAT32** for S-4 hardware compatibility) when moving samples or cleaning USB storage.
 3. **Launch S4 Sample Manager**. Use **Choose S-4 folder** to select the mounted S-4 root—the folder that contains both `SAMPLES` and `PROJECTS`. Use **Choose USB folder** to select the root of the external USB drive. The application does not mount, eject, or format either drive.
