@@ -30,14 +30,14 @@ pub fn execute_copies(
     }
     if !matches!(
         plan.status,
-        TransferPlanStatus::Approved
-            | TransferPlanStatus::CopyFailed
-            | TransferPlanStatus::Copying
+        TransferPlanStatus::Approved | TransferPlanStatus::CopyFailed | TransferPlanStatus::Copying
     ) {
         return Err("The transfer plan is not ready for copy execution".to_owned());
     }
 
-    if let Err(error) = filesystem::validate_transfer_roots(plan.s4_root.as_path(), plan.usb_root.as_path()) {
+    if let Err(error) =
+        filesystem::validate_transfer_roots(plan.s4_root.as_path(), plan.usb_root.as_path())
+    {
         plan.status = TransferPlanStatus::CopyFailed;
         plan.errors.push(format!("Copy could not start: {error}"));
         plan_store::save(plans_directory, &plan)?;
@@ -80,17 +80,30 @@ pub fn execute_copies(
                     continue;
                 }
                 Ok(Some(_)) => {
-                    let error = "Committed destination no longer matches its saved checksum".to_owned();
+                    let error =
+                        "Committed destination no longer matches its saved checksum".to_owned();
                     fail_file(&mut plan, index, error.clone());
                     plan_store::save(plans_directory, &plan)?;
-                    report_progress(copy_progress(&plan, &relative_source, completed_items, total_items, Some(error)));
+                    report_progress(copy_progress(
+                        &plan,
+                        &relative_source,
+                        completed_items,
+                        total_items,
+                        Some(error),
+                    ));
                     return Ok(plan);
                 }
                 Ok(None) => {}
                 Err(error) => {
                     fail_file(&mut plan, index, error.clone());
                     plan_store::save(plans_directory, &plan)?;
-                    report_progress(copy_progress(&plan, &relative_source, completed_items, total_items, Some(error)));
+                    report_progress(copy_progress(
+                        &plan,
+                        &relative_source,
+                        completed_items,
+                        total_items,
+                        Some(error),
+                    ));
                     return Ok(plan);
                 }
             }
@@ -100,7 +113,13 @@ pub fn execute_copies(
         plan.files[index].error = None;
         plan.status = TransferPlanStatus::Copying;
         plan_store::save(plans_directory, &plan)?;
-        report_progress(copy_progress(&plan, &relative_source, completed_items, total_items, None));
+        report_progress(copy_progress(
+            &plan,
+            &relative_source,
+            completed_items,
+            total_items,
+            None,
+        ));
 
         match copy_one(&plan, index) {
             Ok(hash) => {
@@ -152,16 +171,28 @@ pub fn verify_committed_copies(plan: &TransferPlan) -> Result<(), String> {
             continue;
         }
         if file.copy_status != FileCopyStatus::Committed {
-            return Err(format!("Copy is not committed for {}", file.mapping.source.as_str()));
+            return Err(format!(
+                "Copy is not committed for {}",
+                file.mapping.source.as_str()
+            ));
         }
-        let expected = file
-            .sha256
-            .as_deref()
-            .ok_or_else(|| format!("Copy checksum is missing for {}", file.mapping.source.as_str()))?;
-        let actual = verify_committed_file(plan, index)?
-            .ok_or_else(|| format!("Copied destination is missing for {}", file.mapping.source.as_str()))?;
+        let expected = file.sha256.as_deref().ok_or_else(|| {
+            format!(
+                "Copy checksum is missing for {}",
+                file.mapping.source.as_str()
+            )
+        })?;
+        let actual = verify_committed_file(plan, index)?.ok_or_else(|| {
+            format!(
+                "Copied destination is missing for {}",
+                file.mapping.source.as_str()
+            )
+        })?;
         if actual != expected {
-            return Err(format!("Checksum changed for {}", file.mapping.source.as_str()));
+            return Err(format!(
+                "Checksum changed for {}",
+                file.mapping.source.as_str()
+            ));
         }
     }
     Ok(())
@@ -173,19 +204,31 @@ pub fn verify_source_copy(plan: &TransferPlan, index: usize) -> Result<PathBuf, 
         .get(index)
         .ok_or_else(|| "Transfer file entry does not exist".to_owned())?;
     if file.copy_status != FileCopyStatus::Committed {
-        return Err(format!("Copy is not committed for {}", file.mapping.source.as_str()));
+        return Err(format!(
+            "Copy is not committed for {}",
+            file.mapping.source.as_str()
+        ));
     }
-    let expected = file
-        .sha256
-        .as_deref()
-        .ok_or_else(|| format!("Copy checksum is missing for {}", file.mapping.source.as_str()))?;
-    let (source_path, metadata) = safe_source_path(plan.s4_root.as_path(), file.mapping.source.as_str())?;
+    let expected = file.sha256.as_deref().ok_or_else(|| {
+        format!(
+            "Copy checksum is missing for {}",
+            file.mapping.source.as_str()
+        )
+    })?;
+    let (source_path, metadata) =
+        safe_source_path(plan.s4_root.as_path(), file.mapping.source.as_str())?;
     if metadata.len() != file.size_bytes {
-        return Err(format!("Source size changed for {}", file.mapping.source.as_str()));
+        return Err(format!(
+            "Source size changed for {}",
+            file.mapping.source.as_str()
+        ));
     }
     let (source_hash, source_bytes) = hash_file(&source_path)?;
     if source_bytes != file.size_bytes || source_hash != expected {
-        return Err(format!("Source no longer matches its verified copy: {}", file.mapping.source.as_str()));
+        return Err(format!(
+            "Source no longer matches its verified copy: {}",
+            file.mapping.source.as_str()
+        ));
     }
     verify_destination_copy(plan, index)?;
     Ok(source_path)
@@ -197,27 +240,41 @@ pub fn verify_destination_copy(plan: &TransferPlan, index: usize) -> Result<(), 
         .get(index)
         .ok_or_else(|| "Transfer file entry does not exist".to_owned())?;
     if file.copy_status != FileCopyStatus::Committed {
-        return Err(format!("Copy is not committed for {}", file.mapping.source.as_str()));
+        return Err(format!(
+            "Copy is not committed for {}",
+            file.mapping.source.as_str()
+        ));
     }
-    let expected = file
-        .sha256
-        .as_deref()
-        .ok_or_else(|| format!("Copy checksum is missing for {}", file.mapping.source.as_str()))?;
+    let expected = file.sha256.as_deref().ok_or_else(|| {
+        format!(
+            "Copy checksum is missing for {}",
+            file.mapping.source.as_str()
+        )
+    })?;
     let destination = UsbRelativeDestination::new(file.mapping.destination.as_str())?;
     let target_path = destination_path(plan.usb_root.as_path(), &destination, false)?;
     let metadata = symlink_metadata_if_present(&target_path)?
         .ok_or_else(|| format!("Copied destination is missing: {}", target_path.display()))?;
     if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err(format!("Copied destination is not a regular file: {}", target_path.display()));
+        return Err(format!(
+            "Copied destination is not a regular file: {}",
+            target_path.display()
+        ));
     }
     let (actual_hash, actual_bytes) = hash_file(&target_path)?;
     if actual_bytes != file.size_bytes || actual_hash != expected {
-        return Err(format!("Copied destination checksum changed: {}", target_path.display()));
+        return Err(format!(
+            "Copied destination checksum changed: {}",
+            target_path.display()
+        ));
     }
     Ok(())
 }
 
-pub fn source_path_if_present(plan: &TransferPlan, index: usize) -> Result<Option<PathBuf>, String> {
+pub fn source_path_if_present(
+    plan: &TransferPlan,
+    index: usize,
+) -> Result<Option<PathBuf>, String> {
     let file = plan
         .files
         .get(index)
@@ -231,20 +288,28 @@ fn copy_one(plan: &TransferPlan, index: usize) -> Result<String, String> {
     let destination = UsbRelativeDestination::new(file.mapping.destination.as_str())?;
     let (source_path, source_metadata) = safe_source_path(plan.s4_root.as_path(), source_relative)?;
     if source_metadata.len() != file.size_bytes {
-        return Err(format!("Source size changed since approval: {source_relative}"));
+        return Err(format!(
+            "Source size changed since approval: {source_relative}"
+        ));
     }
 
     let target_path = destination_path(plan.usb_root.as_path(), &destination, true)?;
     if let Some(metadata) = symlink_metadata_if_present(&target_path)? {
         if !metadata.is_file() {
-            return Err(format!("Destination is not a regular file: {}", target_path.display()));
+            return Err(format!(
+                "Destination is not a regular file: {}",
+                target_path.display()
+            ));
         }
         let (source_hash, source_bytes) = hash_file(&source_path)?;
         let (target_hash, target_bytes) = hash_file(&target_path)?;
         if source_bytes == target_bytes && source_hash == target_hash {
             return Ok(source_hash);
         }
-        return Err(format!("Destination appeared after approval and contains different data: {}", target_path.display()));
+        return Err(format!(
+            "Destination appeared after approval and contains different data: {}",
+            target_path.display()
+        ));
     }
 
     let parent = target_path
@@ -273,7 +338,9 @@ fn copy_one(plan: &TransferPlan, index: usize) -> Result<String, String> {
     }
 
     if copied_bytes != file.size_bytes {
-        return Err(format!("Source size changed during copy: {source_relative}"));
+        return Err(format!(
+            "Source size changed during copy: {source_relative}"
+        ));
     }
     temporary
         .as_file()
@@ -290,9 +357,13 @@ fn copy_one(plan: &TransferPlan, index: usize) -> Result<String, String> {
         return Err(format!("SHA-256 verification failed for {source_relative}"));
     }
 
-    temporary
-        .persist_noclobber(&target_path)
-        .map_err(|error| format!("Cannot atomically commit verified sample {}: {}", target_path.display(), error.error))?;
+    temporary.persist_noclobber(&target_path).map_err(|error| {
+        format!(
+            "Cannot atomically commit verified sample {}: {}",
+            target_path.display(),
+            error.error
+        )
+    })?;
 
     Ok(source_hash)
 }
@@ -323,19 +394,33 @@ fn locate_source_path(root: &Path, relative: &str) -> Result<Option<PathBuf>, St
         let metadata = match fs::symlink_metadata(&current) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(format!("Cannot access source {}: {error}", current.display())),
+            Err(error) => {
+                return Err(format!(
+                    "Cannot access source {}: {error}",
+                    current.display()
+                ))
+            }
         };
         if metadata.file_type().is_symlink() {
-            return Err(format!("Source path contains a symbolic link: {}", current.display()));
+            return Err(format!(
+                "Source path contains a symbolic link: {}",
+                current.display()
+            ));
         }
         if index + 1 < components.len() && !metadata.is_dir() {
-            return Err(format!("Source parent is not a folder: {}", current.display()));
+            return Err(format!(
+                "Source parent is not a folder: {}",
+                current.display()
+            ));
         }
         final_metadata = Some(metadata);
     }
     let metadata = final_metadata.ok_or_else(|| "Source path is empty".to_owned())?;
     if !metadata.is_file() {
-        return Err(format!("Source is not a regular file: {}", current.display()));
+        return Err(format!(
+            "Source is not a regular file: {}",
+            current.display()
+        ));
     }
     let canonical = fs::canonicalize(&current)
         .map_err(|error| format!("Cannot resolve source {}: {error}", current.display()))?;
@@ -362,33 +447,64 @@ fn destination_path(
         parent.push(*component);
         match fs::symlink_metadata(&parent) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
-                return Err(format!("Destination folder is a symbolic link: {}", parent.display()));
+                return Err(format!(
+                    "Destination folder is a symbolic link: {}",
+                    parent.display()
+                ));
             }
             Ok(metadata) if metadata.is_dir() => {}
-            Ok(_) => return Err(format!("Destination parent is not a folder: {}", parent.display())),
+            Ok(_) => {
+                return Err(format!(
+                    "Destination parent is not a folder: {}",
+                    parent.display()
+                ))
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound && create_parent => {
                 match fs::create_dir(&parent) {
                     Ok(()) => {}
                     Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                    Err(error) => return Err(format!("Cannot create destination folder {}: {error}", parent.display())),
+                    Err(error) => {
+                        return Err(format!(
+                            "Cannot create destination folder {}: {error}",
+                            parent.display()
+                        ))
+                    }
                 }
-                let metadata = fs::symlink_metadata(&parent)
-                    .map_err(|error| format!("Cannot inspect destination folder {}: {error}", parent.display()))?;
+                let metadata = fs::symlink_metadata(&parent).map_err(|error| {
+                    format!(
+                        "Cannot inspect destination folder {}: {error}",
+                        parent.display()
+                    )
+                })?;
                 if metadata.file_type().is_symlink() || !metadata.is_dir() {
-                    return Err(format!("Destination folder changed while creating it: {}", parent.display()));
+                    return Err(format!(
+                        "Destination folder changed while creating it: {}",
+                        parent.display()
+                    ));
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Err(format!("Destination parent folder is missing: {}", parent.display()));
+                return Err(format!(
+                    "Destination parent folder is missing: {}",
+                    parent.display()
+                ));
             }
-            Err(error) => return Err(format!("Cannot inspect destination folder {}: {error}", parent.display())),
+            Err(error) => {
+                return Err(format!(
+                    "Cannot inspect destination folder {}: {error}",
+                    parent.display()
+                ))
+            }
         }
     }
 
     let target = parent.join(file_name);
     if let Some(metadata) = symlink_metadata_if_present(&target)? {
         if metadata.file_type().is_symlink() {
-            return Err(format!("Destination cannot be a symbolic link: {}", target.display()));
+            return Err(format!(
+                "Destination cannot be a symbolic link: {}",
+                target.display()
+            ));
         }
     }
     Ok(target)
@@ -411,20 +527,30 @@ fn verify_committed_file(plan: &TransferPlan, index: usize) -> Result<Option<Str
         return Ok(None);
     };
     if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err(format!("Copied destination is not a regular file: {}", target_path.display()));
+        return Err(format!(
+            "Copied destination is not a regular file: {}",
+            target_path.display()
+        ));
     }
 
     let (source_hash, source_bytes) = hash_file(&source_path)?;
     let (destination_hash, destination_bytes) = hash_file(&target_path)?;
-    if source_bytes != file.size_bytes || source_bytes != destination_bytes || source_hash != destination_hash {
-        return Err(format!("Source and copied sample no longer match: {}", file.mapping.source.as_str()));
+    if source_bytes != file.size_bytes
+        || source_bytes != destination_bytes
+        || source_hash != destination_hash
+    {
+        return Err(format!(
+            "Source and copied sample no longer match: {}",
+            file.mapping.source.as_str()
+        ));
     }
 
     Ok(Some(destination_hash))
 }
 
 fn hash_file(path: &Path) -> Result<(String, u64), String> {
-    let mut file = File::open(path).map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+    let mut file =
+        File::open(path).map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
     let mut hasher = Sha256::new();
     let mut total_bytes = 0_u64;
     let mut buffer = [0_u8; COPY_BUFFER_SIZE];
@@ -446,7 +572,8 @@ fn fail_file(plan: &mut TransferPlan, index: usize, error: String) {
     plan.files[index].copy_status = FileCopyStatus::Failed;
     plan.files[index].error = Some(error.clone());
     plan.status = TransferPlanStatus::CopyFailed;
-    plan.errors.push(format!("Copy failed for {source}: {error}"));
+    plan.errors
+        .push(format!("Copy failed for {source}: {error}"));
 }
 
 fn copy_progress(
@@ -513,7 +640,10 @@ mod tests {
         let completed = execute_copies(plans.path(), &plan.id, |_| {}).unwrap();
         assert_eq!(completed.status, TransferPlanStatus::CopiesVerified);
         assert_eq!(completed.files[0].copy_status, FileCopyStatus::Committed);
-        assert_eq!(fs::read(usb.path().join("Kit/kick.wav")).unwrap(), b"kick-data");
+        assert_eq!(
+            fs::read(usb.path().join("Kit/kick.wav")).unwrap(),
+            b"kick-data"
+        );
         verify_committed_copies(&completed).unwrap();
     }
 
@@ -530,8 +660,14 @@ mod tests {
         let failed = execute_copies(plans.path(), &plan.id, |_| {}).unwrap();
         assert_eq!(failed.status, TransferPlanStatus::CopyFailed);
         assert_eq!(failed.files[0].copy_status, FileCopyStatus::Failed);
-        assert_eq!(fs::read(s4.path().join("SAMPLES/Kit/kick.wav")).unwrap(), b"kick-data");
-        assert_eq!(fs::read(usb.path().join("Kit/kick.wav")).unwrap(), b"already here");
+        assert_eq!(
+            fs::read(s4.path().join("SAMPLES/Kit/kick.wav")).unwrap(),
+            b"kick-data"
+        );
+        assert_eq!(
+            fs::read(usb.path().join("Kit/kick.wav")).unwrap(),
+            b"already here"
+        );
     }
 
     #[test]
@@ -550,7 +686,10 @@ mod tests {
         let recovered = execute_copies(plans.path(), &plan.id, |_| {}).unwrap();
         assert_eq!(recovered.status, TransferPlanStatus::CopiesVerified);
         assert_eq!(recovered.files[0].copy_status, FileCopyStatus::Committed);
-        assert_eq!(fs::read(usb.path().join("Kit/kick.wav")).unwrap(), b"kick-data");
+        assert_eq!(
+            fs::read(usb.path().join("Kit/kick.wav")).unwrap(),
+            b"kick-data"
+        );
     }
 
     #[test]

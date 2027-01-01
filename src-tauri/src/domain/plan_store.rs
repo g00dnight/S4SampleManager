@@ -8,7 +8,7 @@ use tempfile::NamedTempFile;
 
 use super::models::{
     CollisionResolution, FileCopyStatus, ProjectUpdateStatus, SourceDeletionStatus, TransferPlan,
-    TransferPlanSummary, TransferPlanStatus,
+    TransferPlanStatus, TransferPlanSummary,
 };
 
 pub fn save(plans_directory: &Path, plan: &TransferPlan) -> Result<(), String> {
@@ -40,7 +40,8 @@ pub fn load(plans_directory: &Path, id: &str) -> Result<TransferPlan, String> {
     if metadata.file_type().is_symlink() || !metadata.is_file() {
         return Err("Transfer plan must be a regular file".to_owned());
     }
-    let contents = fs::read(&path).map_err(|error| format!("Cannot read transfer plan: {error}"))?;
+    let contents =
+        fs::read(&path).map_err(|error| format!("Cannot read transfer plan: {error}"))?;
     let plan: TransferPlan = serde_json::from_slice(&contents)
         .map_err(|error| format!("Transfer plan is invalid: {error}"))?;
     if plan.id != id || plan.schema_version != 1 {
@@ -80,7 +81,10 @@ pub fn list(plans_directory: &Path) -> Result<Vec<TransferPlanSummary>, String> 
         let metadata = fs::symlink_metadata(&path)
             .map_err(|error| format!("Cannot inspect saved plan {}: {error}", path.display()))?;
         if metadata.file_type().is_symlink() || !metadata.is_file() {
-            summaries.push(unavailable_summary(id, "Saved plan is not a regular file".to_owned()));
+            summaries.push(unavailable_summary(
+                id,
+                "Saved plan is not a regular file".to_owned(),
+            ));
             continue;
         }
         match load(plans_directory, &id) {
@@ -170,7 +174,11 @@ fn unavailable_summary(id: String, error: String) -> TransferPlanSummary {
 }
 
 fn plan_path(plans_directory: &Path, id: &str) -> Result<PathBuf, String> {
-    if id.is_empty() || !id.chars().all(|character| character.is_ascii_alphanumeric() || character == '-') {
+    if id.is_empty()
+        || !id
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '-')
+    {
         return Err("Transfer plan ID is invalid".to_owned());
     }
     Ok(plans_directory.join(format!("{id}.json")))
@@ -195,7 +203,10 @@ mod tests {
         save(directory.path(), &plan).unwrap();
         let reopened = load(directory.path(), &plan.id).unwrap();
         assert_eq!(reopened, plan);
-        assert_eq!(reopened.internal_storage_folder, StorageFolderSegment::default_internal());
+        assert_eq!(
+            reopened.internal_storage_folder,
+            StorageFolderSegment::default_internal()
+        );
     }
 
     #[test]

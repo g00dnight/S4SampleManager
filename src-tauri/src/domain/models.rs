@@ -21,13 +21,35 @@ impl StorageFolderSegment {
             .to_ascii_uppercase();
         let is_reserved = matches!(
             reserved_windows_name.as_str(),
-            "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4"
-                | "COM5" | "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2"
-                | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+            "CON"
+                | "PRN"
+                | "AUX"
+                | "NUL"
+                | "COM1"
+                | "COM2"
+                | "COM3"
+                | "COM4"
+                | "COM5"
+                | "COM6"
+                | "COM7"
+                | "COM8"
+                | "COM9"
+                | "LPT1"
+                | "LPT2"
+                | "LPT3"
+                | "LPT4"
+                | "LPT5"
+                | "LPT6"
+                | "LPT7"
+                | "LPT8"
+                | "LPT9"
         );
         let has_unsafe_character = value.chars().any(|character| {
             character.is_control()
-                || matches!(character, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+                || matches!(
+                    character,
+                    '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'
+                )
         });
 
         if value.is_empty()
@@ -71,9 +93,7 @@ impl SampleRelativePath {
         }
 
         let normalized = value.replace('\\', "/");
-        if normalized.starts_with('/')
-            || normalized.as_bytes().get(1) == Some(&b':')
-        {
+        if normalized.starts_with('/') || normalized.as_bytes().get(1) == Some(&b':') {
             return Err("Sample path must be relative to SAMPLES".to_owned());
         }
 
@@ -83,7 +103,9 @@ impl SampleRelativePath {
                 return Err("Sample path cannot contain traversal components".to_owned());
             }
             if component.contains(':') || component.chars().any(char::is_control) {
-                return Err(format!("Sample path contains an unsafe component: {component}").to_owned());
+                return Err(
+                    format!("Sample path contains an unsafe component: {component}").to_owned(),
+                );
             }
             components.push(component);
         }
@@ -179,6 +201,71 @@ pub struct SampleTreeNode {
     pub is_directory: bool,
     pub size_bytes: u64,
     pub children: Vec<SampleTreeNode>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CleanupStorage {
+    Internal,
+    External,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnusedSample {
+    pub storage: CleanupStorage,
+    pub relative_path: SampleRelativePath,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnusedSampleTreeNode {
+    pub name: String,
+    pub path: String,
+    pub is_directory: bool,
+    pub size_bytes: u64,
+    pub children: Vec<UnusedSampleTreeNode>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnusedSampleScan {
+    pub internal_tree: Vec<UnusedSampleTreeNode>,
+    pub external_tree: Vec<UnusedSampleTreeNode>,
+    pub internal_file_count: usize,
+    pub external_file_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupSelection {
+    pub storage: CleanupStorage,
+    pub relative_path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupItem {
+    pub storage: CleanupStorage,
+    pub relative_path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupFailedItem {
+    pub storage: CleanupStorage,
+    pub relative_path: String,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupDeletionResult {
+    pub deleted_paths: Vec<CleanupItem>,
+    pub skipped_referenced_paths: Vec<CleanupItem>,
+    pub failed_items: Vec<CleanupFailedItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupProgress {
+    pub stage: String,
+    pub current_item: String,
+    pub completed_items: usize,
+    pub total_items: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -372,7 +459,10 @@ mod tests {
             r"\\server\share\file.wav",
             "bad\0path.wav",
         ] {
-            assert!(SampleRelativePath::new(unsafe_path).is_err(), "{unsafe_path}");
+            assert!(
+                SampleRelativePath::new(unsafe_path).is_err(),
+                "{unsafe_path}"
+            );
         }
     }
 
@@ -386,7 +476,10 @@ mod tests {
         );
         assert!(StorageFolderSegment::new("Custom USB".to_owned()).is_ok());
         assert_eq!(StorageFolderSegment::default_internal().as_str(), "02_USER");
-        assert_eq!(StorageFolderSegment::default_external().as_str(), "03_USB_DRIVE");
+        assert_eq!(
+            StorageFolderSegment::default_external().as_str(),
+            "03_USB_DRIVE"
+        );
 
         for unsafe_name in [
             "",

@@ -54,6 +54,13 @@ h2 { margin-bottom: 6px; font-size: 17px; letter-spacing: -0.02em; }
 .primary-button:hover:not(:disabled) { background: #ffa171; }
 .primary-button:disabled { cursor: progress; opacity: 0.65; }
 .workflow-card { margin-top: 20px; }
+.workflow-tabs { display: flex; gap: 8px; margin: 20px 0 -8px; padding: 5px; border: 1px solid #303136; border-radius: 10px; background: #141519; }
+.workflow-tab { min-height: 38px; padding: 0 15px; border: 0; border-radius: 7px; background: transparent; color: #a7a5a1; cursor: pointer; font-size: 12px; font-weight: 700; }
+.workflow-tab:hover:not(:disabled) { background: #202126; color: #f1f0ed; }
+.workflow-tab-active { background: #ef8851; color: #1b1512; }
+.workflow-tab-active:hover:not(:disabled) { background: #ffa171; color: #1b1512; }
+.workflow-tab:disabled { cursor: progress; opacity: 0.6; }
+.workflow-tab:focus-visible { outline: 2px solid #ef8851; outline-offset: 2px; }
 .destination-row, .sample-toolbar, .plan-actions, .approval-row, .review-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .destination-row { margin-bottom: 20px; padding: 14px; border: 1px solid #34353a; border-radius: 10px; background: #141519; }
 .destination-row strong, .sample-toolbar strong { font-size: 13px; }
@@ -153,6 +160,30 @@ h2 { margin-bottom: 6px; font-size: 17px; letter-spacing: -0.02em; }
 .deletion-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 .danger-button { background: #dd694d; color: #1d100d; }
 .danger-button:hover:not(:disabled) { background: #f27b5d; }
+.cleanup-workflow { margin-top: 20px; }
+.cleanup-scan-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 15px; padding: 13px; border: 1px solid #34353a; border-radius: 10px; background: #141519; }
+.cleanup-namespaces { display: flex; flex-wrap: wrap; gap: 8px 18px; color: #aaa9a5; font-size: 11px; }
+.cleanup-namespaces code { margin-left: 4px; color: #eeeae4; }
+.cleanup-busy { display: flex; align-items: center; gap: 8px; }
+.cleanup-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.cleanup-panel { min-width: 0; padding: 13px; border: 1px solid #34353a; border-radius: 10px; background: #141519; }
+.cleanup-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 11px; }
+.cleanup-panel-heading h3 { margin: 0 0 4px; font-size: 13px; }
+.cleanup-panel-heading span { color: #909197; font-size: 10px; }
+.cleanup-panel-heading .secondary-button { min-height: 32px; padding: 0 10px; font-size: 10px; }
+.cleanup-tree { max-height: 330px; padding: 8px; }
+.cleanup-selection-summary { grid-column: 1 / -1; margin: 0; color: #a7a5a1; font-size: 11px; }
+.cleanup-delete-row { display: flex; grid-column: 1 / -1; align-items: center; justify-content: space-between; gap: 14px; padding-top: 12px; border-top: 1px solid #303136; }
+.cleanup-delete-row p { margin: 0; color: #a7a5a1; font-size: 11px; line-height: 1.5; }
+.cleanup-results { margin-top: 16px; padding: 14px; border: 1px solid #34353a; border-radius: 10px; background: #141519; }
+.cleanup-results h3 { margin: 0 0 7px; font-size: 14px; }
+.cleanup-results > p { margin-bottom: 12px; color: #aaa9a5; font-size: 11px; }
+.cleanup-result-group + .cleanup-result-group { margin-top: 14px; }
+.cleanup-result-group h4 { margin: 0 0 7px; color: #d7d5d1; font-size: 11px; }
+.cleanup-result-group ul { max-height: 160px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.cleanup-result-group li { display: flex; flex-direction: column; gap: 4px; padding: 7px 9px; border-top: 1px solid #292a2f; }
+.cleanup-result-group code { color: #d4d1cb; font-size: 10px; overflow-wrap: anywhere; }
+.cleanup-result-group li span { color: #ff9a8b; font-size: 10px; overflow-wrap: anywhere; }
 
 @keyframes progress-spin {
   to { transform: rotate(360deg); }
@@ -171,4 +202,7 @@ h2 { margin-bottom: 6px; font-size: 17px; letter-spacing: -0.02em; }
   .mapping-paths small, .reference-change small { margin-left: 0; }
   .recovery-banner, .deletion-file-list li { align-items: flex-start; flex-direction: column; }
   .deletion-actions { align-items: stretch; flex-direction: column-reverse; }
+  .cleanup-scan-row { align-items: stretch; flex-direction: column; }
+  .cleanup-panels { grid-template-columns: 1fr; }
+  .cleanup-delete-row { align-items: stretch; flex-direction: column; }
 }

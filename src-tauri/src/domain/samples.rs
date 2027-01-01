@@ -4,11 +4,23 @@ use std::{
     path::Path,
 };
 
-use super::{filesystem, models::{SampleRelativePath, SampleTreeNode}};
+use super::{
+    filesystem,
+    models::{SampleRelativePath, SampleTreeNode},
+};
 
 pub fn scan_sample_tree(s4_root: &Path) -> Result<Vec<SampleTreeNode>, String> {
     let root = filesystem::validate_s4_root(s4_root)?;
     scan_directory(&root.join("SAMPLES"), "")
+}
+
+pub fn scan_audio_tree(audio_root: &Path) -> Result<Vec<SampleTreeNode>, String> {
+    let metadata = fs::symlink_metadata(audio_root)
+        .map_err(|error| format!("Cannot access audio folder: {error}"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err("Audio folder must be a real directory, not a symlink or file".to_owned());
+    }
+    scan_directory(audio_root, "")
 }
 
 fn scan_directory(directory: &Path, parent_relative: &str) -> Result<Vec<SampleTreeNode>, String> {
@@ -27,11 +39,14 @@ fn scan_directory(directory: &Path, parent_relative: &str) -> Result<Vec<SampleT
         if name.contains('\\') || name.contains('/') {
             return Err(format!("Sample name is not cross-platform safe: {name}"));
         }
-        let metadata = fs::symlink_metadata(entry.path())
-            .map_err(|error| format!("Cannot inspect sample {}: {error}", entry.path().display()))?;
+        let metadata = fs::symlink_metadata(entry.path()).map_err(|error| {
+            format!("Cannot inspect sample {}: {error}", entry.path().display())
+        })?;
 
         if metadata.file_type().is_symlink() {
-            return Err(format!("Symbolic links are not allowed in SAMPLES: {name}"));
+            return Err(format!(
+                "Symbolic links are not allowed in the audio tree: {name}"
+            ));
         }
 
         if metadata.is_dir() {
@@ -65,7 +80,9 @@ fn scan_directory(directory: &Path, parent_relative: &str) -> Result<Vec<SampleT
                 children: Vec::new(),
             });
         } else {
-            return Err(format!("Unsupported filesystem entry in SAMPLES: {name}"));
+            return Err(format!(
+                "Unsupported filesystem entry in audio tree: {name}"
+            ));
         }
     }
 
@@ -81,8 +98,9 @@ fn relative_path(parent_relative: &str, name: &str) -> String {
 }
 
 fn is_supported_sample_file(name: &str) -> bool {
-    name.rsplit_once('.')
-        .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("wav") || extension.eq_ignore_ascii_case("flac"))
+    name.rsplit_once('.').is_some_and(|(_, extension)| {
+        extension.eq_ignore_ascii_case("wav") || extension.eq_ignore_ascii_case("flac")
+    })
 }
 
 pub fn expand_selection(
@@ -109,7 +127,12 @@ pub fn expand_selection(
 
     Ok(selected_files
         .into_iter()
-        .map(|(path, size)| (SampleRelativePath::new(path).expect("indexed sample path is valid"), size))
+        .map(|(path, size)| {
+            (
+                SampleRelativePath::new(path).expect("indexed sample path is valid"),
+                size,
+            )
+        })
         .collect())
 }
 
@@ -184,7 +207,8 @@ mod tests {
         fs::write(s4.path().join("SAMPLES/Kit/a.WAV"), b"1234").unwrap();
         fs::write(s4.path().join("SAMPLES/Kit/b.flac"), b"12").unwrap();
         fs::write(
-            s4.path().join("SAMPLES/Kit/Torso Sounds: License Agreement.rtf"),
+            s4.path()
+                .join("SAMPLES/Kit/Torso Sounds: License Agreement.rtf"),
             b"license",
         )
         .unwrap();

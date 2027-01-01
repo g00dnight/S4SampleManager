@@ -6,10 +6,11 @@ use std::{
 };
 
 use super::{
-    filesystem, models::{
-        CollisionResolution, FileCopyStatus, PlannedSample, SampleMapping, SampleRelativePath,
-        SourceDeletionStatus, StorageFolderSegment, TransferPlan, TransferPlanStatus,
-        UsbRelativeDestination, UsbRoot, S4DeviceRoot,
+    filesystem,
+    models::{
+        CollisionResolution, FileCopyStatus, PlannedSample, S4DeviceRoot, SampleMapping,
+        SampleRelativePath, SourceDeletionStatus, StorageFolderSegment, TransferPlan,
+        TransferPlanStatus, UsbRelativeDestination, UsbRoot,
     },
     projects, samples,
 };
@@ -148,13 +149,14 @@ pub fn approve_transfer_plan(plan: &mut TransferPlan) -> Result<(), String> {
     validate_plan_mappings(plan)?;
     filesystem::validate_transfer_roots(plan.s4_root.as_path(), plan.usb_root.as_path())?;
     filesystem::validate_usb_destination_folder(plan.usb_root.as_path(), &plan.destination_folder)?;
-    for file in plan.files.iter().filter(|file| {
-        file.collision_resolution != Some(CollisionResolution::Skip)
-    }) {
-        if let Some(reason) = filesystem::destination_collision(
-            plan.usb_root.as_path(),
-            &file.mapping.destination,
-        )? {
+    for file in plan
+        .files
+        .iter()
+        .filter(|file| file.collision_resolution != Some(CollisionResolution::Skip))
+    {
+        if let Some(reason) =
+            filesystem::destination_collision(plan.usb_root.as_path(), &file.mapping.destination)?
+        {
             return Err(format!("Destination changed since preview: {reason}"));
         }
     }
@@ -168,16 +170,26 @@ pub fn approve_transfer_plan(plan: &mut TransferPlan) -> Result<(), String> {
             .map(|file| file.mapping.source.as_str().to_owned())
             .collect::<Vec<_>>(),
     )?;
-    for file in plan.files.iter().filter(|file| {
-        file.collision_resolution != Some(CollisionResolution::Skip)
-    }) {
+    for file in plan
+        .files
+        .iter()
+        .filter(|file| file.collision_resolution != Some(CollisionResolution::Skip))
+    {
         let source_size = current_sources
             .iter()
             .find(|(path, _)| path.as_str() == file.mapping.source.as_str())
             .map(|(_, size)| *size)
-            .ok_or_else(|| format!("Selected source disappeared: {}", file.mapping.source.as_str()))?;
+            .ok_or_else(|| {
+                format!(
+                    "Selected source disappeared: {}",
+                    file.mapping.source.as_str()
+                )
+            })?;
         if source_size != file.size_bytes {
-            return Err(format!("Selected source changed since preview: {}", file.mapping.source.as_str()));
+            return Err(format!(
+                "Selected source changed since preview: {}",
+                file.mapping.source.as_str()
+            ));
         }
     }
 
@@ -187,12 +199,10 @@ pub fn approve_transfer_plan(plan: &mut TransferPlan) -> Result<(), String> {
 }
 
 pub fn validate_plan_mappings(plan: &mut TransferPlan) -> Result<(), String> {
-    let internal_folder = StorageFolderSegment::new(
-        plan.internal_storage_folder.as_str().to_owned(),
-    )?;
-    let external_folder = StorageFolderSegment::new(
-        plan.external_storage_folder.as_str().to_owned(),
-    )?;
+    let internal_folder =
+        StorageFolderSegment::new(plan.internal_storage_folder.as_str().to_owned())?;
+    let external_folder =
+        StorageFolderSegment::new(plan.external_storage_folder.as_str().to_owned())?;
     if internal_folder == external_folder {
         return Err("Internal and external logical storage folders must be different".to_owned());
     }
@@ -201,7 +211,9 @@ pub fn validate_plan_mappings(plan: &mut TransferPlan) -> Result<(), String> {
     let destination_folder = if plan.destination_folder.is_empty() {
         String::new()
     } else {
-        SampleRelativePath::new(&plan.destination_folder)?.as_str().to_owned()
+        SampleRelativePath::new(&plan.destination_folder)?
+            .as_str()
+            .to_owned()
     };
     if destination_folder != plan.destination_folder {
         return Err("Transfer-plan destination folder is not normalized".to_owned());
@@ -209,13 +221,18 @@ pub fn validate_plan_mappings(plan: &mut TransferPlan) -> Result<(), String> {
 
     for file in &mut plan.files {
         if file.collision_reason.is_none() && file.collision_resolution.is_some() {
-            return Err("A collision resolution is stored for a file without a collision".to_owned());
+            return Err(
+                "A collision resolution is stored for a file without a collision".to_owned(),
+            );
         }
         let source = SampleRelativePath::new(file.mapping.source.as_str())?;
         let requested = UsbRelativeDestination::new(file.requested_destination.as_str())?;
         let expected_requested = join_destination(&plan.destination_folder, source.as_str());
         if requested.as_str() != expected_requested.as_str() {
-            return Err(format!("Requested destination does not match the plan for {}", source.as_str()));
+            return Err(format!(
+                "Requested destination does not match the plan for {}",
+                source.as_str()
+            ));
         }
         let destination = UsbRelativeDestination::new(file.mapping.destination.as_str())?;
         match file.collision_resolution {
@@ -223,12 +240,17 @@ pub fn validate_plan_mappings(plan: &mut TransferPlan) -> Result<(), String> {
                 if file.collision_reason.is_none()
                     || !is_valid_renamed_destination(requested.as_str(), destination.as_str())
                 {
-                    return Err("Renamed destination does not match its collision decision".to_owned());
+                    return Err(
+                        "Renamed destination does not match its collision decision".to_owned()
+                    );
                 }
             }
             Some(CollisionResolution::Skip) | None => {
                 if file.collision_resolution.is_none() && destination != requested {
-                    return Err(format!("Destination does not match the plan for {}", source.as_str()));
+                    return Err(format!(
+                        "Destination does not match the plan for {}",
+                        source.as_str()
+                    ));
                 }
             }
         }
@@ -252,8 +274,7 @@ pub fn validate_plan_mappings(plan: &mut TransferPlan) -> Result<(), String> {
                 TransferPlanStatus::ReadyForDeletion
                     | TransferPlanStatus::DeletingSources
                     | TransferPlanStatus::Completed
-            )
-        {
+            ) {
             SourceDeletionStatus::NotEligible
         } else if file.deletion_status == SourceDeletionStatus::NotEligible {
             SourceDeletionStatus::Pending
@@ -295,7 +316,9 @@ pub fn validate_plan_mappings(plan: &mut TransferPlan) -> Result<(), String> {
         let mut replacement_paths = HashSet::new();
         for replacement in &project.replacements {
             if replacement.occurrences == 0
-                || active_references.get(replacement.old_path.as_str()).copied()
+                || active_references
+                    .get(replacement.old_path.as_str())
+                    .copied()
                     != Some(replacement.new_path.as_str())
                 || !replacement_paths.insert(replacement.old_path.as_str())
             {
@@ -307,7 +330,10 @@ pub fn validate_plan_mappings(plan: &mut TransferPlan) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_destination_folder(usb_root: &Path, destination_folder: &str) -> Result<String, String> {
+fn validate_destination_folder(
+    usb_root: &Path,
+    destination_folder: &str,
+) -> Result<String, String> {
     if destination_folder.is_empty() {
         filesystem::validate_usb_destination_folder(usb_root, "")?;
         return Ok(String::new());
@@ -346,7 +372,9 @@ fn is_valid_renamed_destination(requested: &str, destination: &str) -> bool {
     destination_name
         .strip_prefix(&prefix)
         .and_then(|remainder| remainder.strip_suffix(suffix.as_str()))
-        .is_some_and(|number| !number.is_empty() && number.chars().all(|digit| digit.is_ascii_digit()))
+        .is_some_and(|number| {
+            !number.is_empty() && number.chars().all(|digit| digit.is_ascii_digit())
+        })
 }
 
 fn refresh_impact(plan: &mut TransferPlan) -> Result<(), String> {
@@ -378,7 +406,10 @@ fn find_renamed_destination(
         .as_deref()
         .is_some_and(|reason| reason.starts_with("Parent destination is not a folder"))
     {
-        return Err("The destination parent is not a folder; skip this file or choose another destination".to_owned());
+        return Err(
+            "The destination parent is not a folder; skip this file or choose another destination"
+                .to_owned(),
+        );
     }
     let requested = entry.requested_destination.as_str();
     let (parent, file_name) = requested
@@ -444,15 +475,7 @@ mod tests {
     }
 
     fn make_plan(s4: &Path, usb: &Path) -> TransferPlan {
-        create_transfer_plan(
-            s4,
-            usb,
-            "",
-            &["Kit".to_owned()],
-            "02_USER",
-            "03_USB_DRIVE",
-        )
-        .unwrap()
+        create_transfer_plan(s4, usb, "", &["Kit".to_owned()], "02_USER", "03_USB_DRIVE").unwrap()
     }
 
     #[test]
@@ -464,7 +487,10 @@ mod tests {
         let plan = make_plan(s4.path(), usb.path());
         assert_eq!(plan.total_bytes, 9);
         assert_eq!(plan.files.len(), 1);
-        assert_eq!(plan.files[0].mapping.new_reference, "/tmp/S-4/browser/SAMPLES/03_USB_DRIVE/Kit/kick.wav");
+        assert_eq!(
+            plan.files[0].mapping.new_reference,
+            "/tmp/S-4/browser/SAMPLES/03_USB_DRIVE/Kit/kick.wav"
+        );
         assert_eq!(plan.project_updates.len(), 1);
         assert_eq!(plan.project_updates[0].replacements[0].occurrences, 1);
     }
@@ -480,8 +506,14 @@ mod tests {
         let mut plan = make_plan(s4.path(), usb.path());
         assert!(approve_transfer_plan(&mut plan).is_err());
         resolve_collision(&mut plan, 0, "rename").unwrap();
-        assert_eq!(plan.files[0].mapping.destination.as_str(), "Kit/kick (1).wav");
-        assert!(plan.files[0].mapping.new_reference.ends_with("/Kit/kick (1).wav"));
+        assert_eq!(
+            plan.files[0].mapping.destination.as_str(),
+            "Kit/kick (1).wav"
+        );
+        assert!(plan.files[0]
+            .mapping
+            .new_reference
+            .ends_with("/Kit/kick (1).wav"));
         approve_transfer_plan(&mut plan).unwrap();
         assert_eq!(plan.status, TransferPlanStatus::Approved);
 

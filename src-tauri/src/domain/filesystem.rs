@@ -8,7 +8,9 @@ fn require_real_directory(path: &Path, label: &str) -> Result<PathBuf, String> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|error| format!("Cannot access {label} directory: {error}"))?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
-        return Err(format!("{label} must be a real directory, not a symlink or file"));
+        return Err(format!(
+            "{label} must be a real directory, not a symlink or file"
+        ));
     }
 
     fs::canonicalize(path).map_err(|error| format!("Cannot resolve {label} directory: {error}"))
@@ -57,13 +59,30 @@ pub fn validate_transfer_roots(s4_path: &Path, usb_path: &Path) -> Result<(), St
     Ok(())
 }
 
-pub fn validate_device_roots(s4_path: &Path, usb_path: &Path) -> Result<(PathBuf, PathBuf), String> {
+pub fn validate_device_roots(
+    s4_path: &Path,
+    usb_path: &Path,
+) -> Result<(PathBuf, PathBuf), String> {
+    let (s4_root, usb_root) = validate_cleanup_roots(s4_path, Some(usb_path))?;
+    Ok((
+        s4_root,
+        usb_root.ok_or_else(|| "USB root is required for a transfer".to_owned())?,
+    ))
+}
+
+pub fn validate_cleanup_roots(
+    s4_path: &Path,
+    usb_path: Option<&Path>,
+) -> Result<(PathBuf, Option<PathBuf>), String> {
     let s4_root = validate_s4_root(s4_path)?;
-    let usb_root = validate_usb_root_directory(usb_path)?;
-    if s4_root.starts_with(&usb_root) || usb_root.starts_with(&s4_root) {
-        return Err(
-            "S-4 and USB roots must not be the same folder or nested within each other".to_owned(),
-        );
+    let usb_root = usb_path.map(validate_usb_root_directory).transpose()?;
+    if let Some(usb_root) = &usb_root {
+        if s4_root.starts_with(usb_root) || usb_root.starts_with(&s4_root) {
+            return Err(
+                "S-4 and USB roots must not be the same folder or nested within each other"
+                    .to_owned(),
+            );
+        }
     }
 
     Ok((s4_root, usb_root))
@@ -101,7 +120,10 @@ pub fn relative_usb_destination(usb_root: &Path, selected_path: &Path) -> Result
     path_to_slash_string(relative)
 }
 
-pub fn validate_usb_destination_folder(usb_root: &Path, relative_folder: &str) -> Result<(), String> {
+pub fn validate_usb_destination_folder(
+    usb_root: &Path,
+    relative_folder: &str,
+) -> Result<(), String> {
     let root = validate_usb_root(usb_root)?;
     if relative_folder.is_empty() {
         return Ok(());
@@ -127,15 +149,31 @@ pub fn destination_collision(
         current.push(*component);
         match fs::symlink_metadata(&current) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
-                return Err(format!("Destination contains a symbolic link: {}", current.display()));
+                return Err(format!(
+                    "Destination contains a symbolic link: {}",
+                    current.display()
+                ));
             }
             Ok(metadata) if index + 1 < components.len() && metadata.is_dir() => {}
             Ok(metadata) if index + 1 < components.len() && !metadata.is_dir() => {
-                return Ok(Some(format!("Parent destination is not a folder: {}", current.display())));
+                return Ok(Some(format!(
+                    "Parent destination is not a folder: {}",
+                    current.display()
+                )));
             }
-            Ok(_) => return Ok(Some(format!("Destination already exists: {}", current.display()))),
+            Ok(_) => {
+                return Ok(Some(format!(
+                    "Destination already exists: {}",
+                    current.display()
+                )))
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(format!("Cannot inspect destination {}: {error}", current.display())),
+            Err(error) => {
+                return Err(format!(
+                    "Cannot inspect destination {}: {error}",
+                    current.display()
+                ))
+            }
         }
     }
 
@@ -249,6 +287,9 @@ mod tests {
         fs::create_dir(usb.path().join("Archive")).unwrap();
         let destination = UsbRelativeDestination::new("Archive/kick.wav").unwrap();
 
-        assert_eq!(destination_collision(usb.path(), &destination).unwrap(), None);
+        assert_eq!(
+            destination_collision(usb.path(), &destination).unwrap(),
+            None
+        );
     }
 }

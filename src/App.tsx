@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import CleanupWorkflow from "./CleanupWorkflow";
 import TransferWorkflow from "./TransferWorkflow";
 
 type RootKind = "s4" | "usb";
+type WorkflowTab = "transfer" | "cleanup";
 
 type SavedPlanSummary = {
   id: string;
@@ -38,6 +40,8 @@ export default function App() {
   const [removingPlanId, setRemovingPlanId] = useState<string | null>(null);
   const [recoveryPlan, setRecoveryPlan] = useState<SavedPlanSummary | null>(null);
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<WorkflowTab>("transfer");
+  const [workflowBusy, setWorkflowBusy] = useState(false);
 
   useEffect(() => {
     void refreshSavedPlans();
@@ -60,6 +64,7 @@ export default function App() {
     setExternalFolder(plan.external_storage_folder);
     setRecoveryPlan(plan);
     setActivePlanId(plan.id);
+    setActiveTab("transfer");
     setReady(true);
     setError("");
   }
@@ -67,6 +72,7 @@ export default function App() {
   function closeRecovery() {
     setRecoveryPlan(null);
     setActivePlanId(null);
+    setActiveTab("transfer");
     setReady(false);
     void refreshSavedPlans();
   }
@@ -74,6 +80,13 @@ export default function App() {
   function handlePlanChange(planId: string | null) {
     setActivePlanId(planId);
     void refreshSavedPlans();
+  }
+
+  function switchWorkflow(tab: WorkflowTab) {
+    const isAvailable = tab === "transfer" ? ready : Boolean(s4Root);
+    if (!isAvailable || workflowBusy || recoveryPlan !== null || tab === activeTab) return;
+    setActivePlanId(null);
+    setActiveTab(tab);
   }
 
   async function removeSavedPlan(plan: SavedPlanSummary) {
@@ -132,6 +145,7 @@ export default function App() {
       }
       await invoke("validate_transfer_roots", { s4Root, usbRoot });
       setMessage("Configuration validated. Choose a destination and scan SAMPLES below.");
+      setActiveTab("transfer");
       setReady(true);
     } catch (validationError) {
       setError(String(validationError));
@@ -183,7 +197,7 @@ export default function App() {
           <span className="step-number">02</span>
           <div>
             <h2 id="namespace-heading">S-4 logical storage folders</h2>
-            <p>These names are used inside project paths, not as computer mount paths.</p>
+            <p>These names are used inside project.json files, not as computer mount paths.</p>
           </div>
         </div>
 
@@ -211,16 +225,58 @@ export default function App() {
         </button>
       </footer>
 
-      {ready && (
-        <TransferWorkflow
-          s4Root={s4Root}
-          usbRoot={usbRoot}
-          internalStorageFolder={internalFolder}
-          externalStorageFolder={externalFolder}
-          initialPlanId={recoveryPlan?.id}
-          onPlanChange={handlePlanChange}
-          onExit={recoveryPlan ? closeRecovery : () => { setActivePlanId(null); setReady(false); }}
-        />
+      {!recoveryPlan && (
+        <nav className="workflow-tabs" role="tablist" aria-label="Sample workflows">
+          <button
+            id="transfer-tab"
+            className={`workflow-tab ${activeTab === "transfer" ? "workflow-tab-active" : ""}`}
+            role="tab"
+            aria-selected={activeTab === "transfer"}
+            aria-controls="active-workflow"
+            onClick={() => switchWorkflow("transfer")}
+            disabled={!ready || workflowBusy}
+            title={ready ? undefined : "Validate the S-4 and USB roots to open a workflow."}
+          >
+            Transfer samples
+          </button>
+          <button
+            id="cleanup-tab"
+            className={`workflow-tab ${activeTab === "cleanup" ? "workflow-tab-active" : ""}`}
+            role="tab"
+            aria-selected={activeTab === "cleanup"}
+            aria-controls="active-workflow"
+            onClick={() => switchWorkflow("cleanup")}
+            disabled={!s4Root || workflowBusy}
+            title={s4Root ? undefined : "Select a valid S-4 root to scan its projects and samples."}
+          >
+            Unused samples cleanup
+          </button>
+        </nav>
+      )}
+
+      {(ready || (activeTab === "cleanup" && Boolean(s4Root))) && (
+        <div id="active-workflow" role="tabpanel" aria-labelledby={recoveryPlan ? undefined : `${activeTab}-tab`}>
+          {recoveryPlan || activeTab === "transfer" ? (
+            <TransferWorkflow
+              s4Root={s4Root}
+              usbRoot={usbRoot}
+              internalStorageFolder={internalFolder}
+              externalStorageFolder={externalFolder}
+              initialPlanId={recoveryPlan?.id}
+              onPlanChange={handlePlanChange}
+              onWorkflowBusyChange={setWorkflowBusy}
+              onExit={recoveryPlan ? closeRecovery : () => { setActivePlanId(null); setReady(false); }}
+            />
+          ) : (
+            <CleanupWorkflow
+              s4Root={s4Root}
+              usbRoot={usbRoot}
+              internalStorageFolder={internalFolder}
+              externalStorageFolder={externalFolder}
+              onWorkflowBusyChange={setWorkflowBusy}
+            />
+          )}
+        </div>
       )}
 
       <section className="setup-card saved-plans" aria-labelledby="saved-plans-heading">

@@ -3,8 +3,9 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::domain::{
-    deletion, filesystem, planning, plan_store, project_updates, samples, transfer, SampleTreeNode,
-    StorageFolderSegment, TransferPlan, TransferPlanSummary,
+    cleanup, deletion, filesystem, plan_store, planning, project_updates, samples, transfer,
+    CleanupDeletionResult, CleanupSelection, SampleTreeNode, StorageFolderSegment, TransferPlan,
+    TransferPlanSummary, UnusedSampleScan,
 };
 
 #[tauri::command]
@@ -35,6 +36,50 @@ pub fn validate_usb_destination(usb_root: String, selected_path: String) -> Resu
 #[tauri::command]
 pub fn scan_sample_tree(s4_root: String) -> Result<Vec<SampleTreeNode>, String> {
     samples::scan_sample_tree(Path::new(&s4_root))
+}
+
+#[tauri::command]
+pub async fn scan_unused_samples(
+    s4_root: String,
+    usb_root: Option<String>,
+    internal_storage_folder: String,
+    external_storage_folder: String,
+) -> Result<UnusedSampleScan, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        cleanup::scan_unused_samples(
+            Path::new(&s4_root),
+            usb_root.as_deref().map(Path::new),
+            &internal_storage_folder,
+            &external_storage_folder,
+        )
+    })
+    .await
+    .map_err(|error| format!("Unused-sample scan worker failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn delete_unused_samples(
+    app: AppHandle,
+    s4_root: String,
+    usb_root: Option<String>,
+    internal_storage_folder: String,
+    external_storage_folder: String,
+    selections: Vec<CleanupSelection>,
+) -> Result<CleanupDeletionResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        cleanup::delete_unused_samples(
+            Path::new(&s4_root),
+            usb_root.as_deref().map(Path::new),
+            &internal_storage_folder,
+            &external_storage_folder,
+            &selections,
+            |progress| {
+                let _ = app.emit("cleanup-progress", progress);
+            },
+        )
+    })
+    .await
+    .map_err(|error| format!("Cleanup deletion worker failed: {error}"))?
 }
 
 #[tauri::command]
@@ -131,13 +176,9 @@ pub async fn execute_source_deletion(
 ) -> Result<TransferPlan, String> {
     let directory = plans_directory(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        deletion::execute_source_deletion(
-            &directory,
-            &plan_id,
-            |progress| {
-                let _ = app.emit("transfer-progress", progress);
-            },
-        )
+        deletion::execute_source_deletion(&directory, &plan_id, |progress| {
+            let _ = app.emit("transfer-progress", progress);
+        })
     })
     .await
     .map_err(|error| format!("Source-deletion worker failed: {error}"))?

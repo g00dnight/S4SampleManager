@@ -65,6 +65,7 @@ type TransferWorkflowProps = {
   externalStorageFolder: string;
   initialPlanId?: string;
   onPlanChange: (planId: string | null) => void;
+  onWorkflowBusyChange: (busy: boolean) => void;
   onExit?: () => void;
 };
 
@@ -75,6 +76,7 @@ export default function TransferWorkflow({
   externalStorageFolder,
   initialPlanId,
   onPlanChange,
+  onWorkflowBusyChange,
   onExit,
 }: TransferWorkflowProps) {
   const [tree, setTree] = useState<SampleTreeNode[] | null>(null);
@@ -89,6 +91,10 @@ export default function TransferWorkflow({
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<TransferProgress | null>(null);
   const [deletionReviewOpen, setDeletionReviewOpen] = useState(false);
+
+  useEffect(() => {
+    onWorkflowBusyChange(busy);
+  }, [busy, onWorkflowBusyChange]);
 
   useEffect(() => {
     if (!initialPlanId) return;

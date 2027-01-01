@@ -14,7 +14,6 @@ pub fn execute_source_deletion(
     plan_id: &str,
     mut report_progress: impl FnMut(TransferProgress),
 ) -> Result<TransferPlan, String> {
-
     let mut plan = plan_store::load(plans_directory, plan_id)?;
     planning::validate_plan_mappings(&mut plan)?;
     if plan.status == TransferPlanStatus::Completed {
@@ -24,7 +23,10 @@ pub fn execute_source_deletion(
         plan.status,
         TransferPlanStatus::ReadyForDeletion | TransferPlanStatus::DeletingSources
     ) {
-        return Err("Source deletion is available only after verified copies and project updates".to_owned());
+        return Err(
+            "Source deletion is available only after verified copies and project updates"
+                .to_owned(),
+        );
     }
     if plan
         .project_updates
@@ -33,10 +35,9 @@ pub fn execute_source_deletion(
     {
         return Err("Every affected project must be updated before source deletion".to_owned());
     }
-    if let Err(error) = filesystem::validate_device_roots(
-        plan.s4_root.as_path(),
-        plan.usb_root.as_path(),
-    ) {
+    if let Err(error) =
+        filesystem::validate_device_roots(plan.s4_root.as_path(), plan.usb_root.as_path())
+    {
         return record_deletion_failure(
             plans_directory,
             &mut plan,
@@ -49,8 +50,9 @@ pub fn execute_source_deletion(
     if plan.status == TransferPlanStatus::ReadyForDeletion {
         if let Err(error) = transfer::verify_committed_copies(&plan) {
             plan.status = TransferPlanStatus::CopyFailed;
-            plan.errors
-                .push(format!("Copy verification failed before source deletion: {error}"));
+            plan.errors.push(format!(
+                "Copy verification failed before source deletion: {error}"
+            ));
             plan_store::save(plans_directory, &plan)?;
             report_progress(deletion_progress(&plan, "", 0, 0, Some(error)));
             return Ok(plan);
@@ -108,7 +110,8 @@ pub fn execute_source_deletion(
                         plans_directory,
                         &mut plan,
                         index,
-                        "A previously deleted source has reappeared; refusing to remove it again".to_owned(),
+                        "A previously deleted source has reappeared; refusing to remove it again"
+                            .to_owned(),
                         completed_items,
                         total_items,
                         &mut report_progress,
@@ -227,7 +230,10 @@ pub fn execute_source_deletion(
                     plans_directory,
                     &mut plan,
                     index,
-                    format!("Cannot delete source {}: {error}", verified_source.display()),
+                    format!(
+                        "Cannot delete source {}: {error}",
+                        verified_source.display()
+                    ),
                     completed_items,
                     total_items,
                     &mut report_progress,
@@ -244,13 +250,7 @@ pub fn execute_source_deletion(
     }
     plan.status = TransferPlanStatus::Completed;
     plan_store::save(plans_directory, &plan)?;
-    report_progress(deletion_progress(
-        &plan,
-        "",
-        total_items,
-        total_items,
-        None,
-    ));
+    report_progress(deletion_progress(&plan, "", total_items, total_items, None));
     Ok(plan)
 }
 
@@ -277,7 +277,8 @@ fn fail_source(
     plan.files[index].deletion_status = SourceDeletionStatus::Failed;
     plan.files[index].deletion_error = Some(error.clone());
     plan.status = TransferPlanStatus::DeletingSources;
-    plan.errors.push(format!("Source deletion failed for {source}: {error}"));
+    plan.errors
+        .push(format!("Source deletion failed for {source}: {error}"));
     plan_store::save(plans_directory, plan)?;
     report_progress(deletion_progress(
         plan,
@@ -366,7 +367,10 @@ mod tests {
         let completed = execute_source_deletion(plans.path(), &plan.id, |_| {}).unwrap();
         assert_eq!(completed.status, TransferPlanStatus::Completed);
         assert!(!source.exists());
-        assert_eq!(fs::read(usb.path().join("Kit/kick.wav")).unwrap(), b"kick-data");
+        assert_eq!(
+            fs::read(usb.path().join("Kit/kick.wav")).unwrap(),
+            b"kick-data"
+        );
     }
 
     #[test]
@@ -383,7 +387,10 @@ mod tests {
 
         let recovered = execute_source_deletion(plans.path(), &plan.id, |_| {}).unwrap();
         assert_eq!(recovered.status, TransferPlanStatus::Completed);
-        assert_eq!(recovered.files[0].deletion_status, SourceDeletionStatus::Deleted);
+        assert_eq!(
+            recovered.files[0].deletion_status,
+            SourceDeletionStatus::Deleted
+        );
     }
 
     #[test]

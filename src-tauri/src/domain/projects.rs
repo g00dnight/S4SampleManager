@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fs,
     ops::Range,
     path::{Path, PathBuf},
@@ -9,7 +9,96 @@ use serde_json::Value;
 
 use super::models::{
     ProjectUpdatePreview, ProjectUpdateStatus, ReferenceReplacement, SampleMapping,
+    SampleRelativePath, StorageFolderSegment,
 };
+
+pub fn scan_used_sample_paths(
+    projects_root: &Path,
+    internal_storage_folder: &StorageFolderSegment,
+    external_storage_folder: &StorageFolderSegment,
+) -> Result<(BTreeSet<String>, BTreeSet<String>), String> {
+    let metadata = fs::symlink_metadata(projects_root)
+        .map_err(|error| format!("Cannot access PROJECTS folder: {error}"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err("PROJECTS must be a real directory".to_owned());
+    }
+
+    let internal_prefix = format!(
+        "/tmp/S-4/browser/SAMPLES/{}/",
+        internal_storage_folder.as_str()
+    );
+    let external_prefix = format!(
+        "/tmp/S-4/browser/SAMPLES/{}/",
+        external_storage_folder.as_str()
+    );
+    let mut project_files = Vec::new();
+    collect_project_files(projects_root, projects_root, &mut project_files)?;
+    project_files.sort_by(|left, right| left.0.cmp(&right.0));
+
+    let mut internal_paths = BTreeSet::new();
+    let mut external_paths = BTreeSet::new();
+    for (relative_path, absolute_path) in project_files {
+        let contents = fs::read(&absolute_path)
+            .map_err(|error| format!("Cannot read project {relative_path}: {error}"))?;
+        let json: Value = serde_json::from_slice(&contents)
+            .map_err(|error| format!("Invalid project JSON at {relative_path}: {error}"))?;
+        collect_used_references(
+            &json,
+            &internal_prefix,
+            &external_prefix,
+            &mut internal_paths,
+            &mut external_paths,
+        );
+    }
+
+    Ok((internal_paths, external_paths))
+}
+
+fn collect_used_references(
+    value: &Value,
+    internal_prefix: &str,
+    external_prefix: &str,
+    internal_paths: &mut BTreeSet<String>,
+    external_paths: &mut BTreeSet<String>,
+) {
+    match value {
+        Value::Object(object) => {
+            if let Some(Value::String(reference)) = object.get("library_sample_path") {
+                insert_used_reference(reference, internal_prefix, internal_paths);
+                insert_used_reference(reference, external_prefix, external_paths);
+            }
+            for child in object.values() {
+                collect_used_references(
+                    child,
+                    internal_prefix,
+                    external_prefix,
+                    internal_paths,
+                    external_paths,
+                );
+            }
+        }
+        Value::Array(values) => {
+            for child in values {
+                collect_used_references(
+                    child,
+                    internal_prefix,
+                    external_prefix,
+                    internal_paths,
+                    external_paths,
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
+fn insert_used_reference(reference: &str, prefix: &str, paths: &mut BTreeSet<String>) {
+    if let Some(relative_path) = reference.strip_prefix(prefix) {
+        if let Ok(relative_path) = SampleRelativePath::new(relative_path) {
+            paths.insert(relative_path.as_str().to_owned());
+        }
+    }
+}
 
 pub fn scan_project_references(
     projects_root: &Path,
@@ -71,22 +160,28 @@ fn collect_project_files(
     entries.sort_by_key(|entry| entry.file_name().to_string_lossy().to_lowercase());
 
     for entry in entries {
-        let metadata = fs::symlink_metadata(entry.path())
-            .map_err(|error| format!("Cannot inspect project entry {}: {error}", entry.path().display()))?;
+        let metadata = fs::symlink_metadata(entry.path()).map_err(|error| {
+            format!(
+                "Cannot inspect project entry {}: {error}",
+                entry.path().display()
+            )
+        })?;
         if metadata.file_type().is_symlink() {
-            return Err(format!("Symbolic links are not allowed in PROJECTS: {}", entry.path().display()));
+            return Err(format!(
+                "Symbolic links are not allowed in PROJECTS: {}",
+                entry.path().display()
+            ));
         }
 
         if metadata.is_dir() {
-            if entry
-                .file_name()
-                .to_string_lossy()
-                .ends_with(".s4project")
-            {
+            if entry.file_name().to_string_lossy().ends_with(".s4project") {
                 let project_json = entry.path().join("project.json");
                 match fs::symlink_metadata(&project_json) {
                     Ok(project_metadata) if project_metadata.file_type().is_symlink() => {
-                        return Err(format!("Project JSON cannot be a symlink: {}", project_json.display()));
+                        return Err(format!(
+                            "Project JSON cannot be a symlink: {}",
+                            project_json.display()
+                        ));
                     }
                     Ok(project_metadata) if project_metadata.is_file() => {
                         let relative = project_json
@@ -94,14 +189,27 @@ fn collect_project_files(
                             .map_err(|error| format!("Invalid project-relative path: {error}"))?;
                         project_files.push((path_to_slash_string(relative)?, project_json));
                     }
-                    Ok(_) => return Err(format!("Project JSON is not a file: {}", project_json.display())),
+                    Ok(_) => {
+                        return Err(format!(
+                            "Project JSON is not a file: {}",
+                            project_json.display()
+                        ))
+                    }
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(error) => return Err(format!("Cannot inspect {}: {error}", project_json.display())),
+                    Err(error) => {
+                        return Err(format!(
+                            "Cannot inspect {}: {error}",
+                            project_json.display()
+                        ))
+                    }
                 }
             }
             collect_project_files(projects_root, &entry.path(), project_files)?;
         } else if !metadata.is_file() {
-            return Err(format!("Unsupported filesystem entry in PROJECTS: {}", entry.path().display()));
+            return Err(format!(
+                "Unsupported filesystem entry in PROJECTS: {}",
+                entry.path().display()
+            ));
         }
     }
 
@@ -195,8 +303,9 @@ impl JsonPathRewriter<'_> {
                 if is_library_sample_path {
                     *self.counts.entry(value.clone()).or_default() += 1;
                     if let Some(replacement) = self.replacements.get(&value) {
-                        let replacement = serde_json::to_vec(replacement)
-                            .map_err(|error| format!("Cannot encode updated sample path: {error}"))?;
+                        let replacement = serde_json::to_vec(replacement).map_err(|error| {
+                            format!("Cannot encode updated sample path: {error}")
+                        })?;
                         self.edits.push((range, replacement));
                     }
                 }
@@ -319,7 +428,9 @@ mod tests {
     use tempfile::tempdir;
 
     use super::*;
-    use crate::domain::{SampleMapping, SampleRelativePath, StorageFolderSegment, UsbRelativeDestination};
+    use crate::domain::{
+        SampleMapping, SampleRelativePath, StorageFolderSegment, UsbRelativeDestination,
+    };
 
     fn make_project_root(path: &Path) {
         fs::create_dir_all(path.join("Artist/Track.s4project")).unwrap();
@@ -383,7 +494,9 @@ mod tests {
 
         let (rewritten, counts) = rewrite_library_sample_paths(original, &replacements).unwrap();
         let rewritten = String::from_utf8(rewritten).unwrap();
-        assert!(rewritten.contains("\"library_sample_path\": \"/tmp/S-4/browser/SAMPLES/03_USB_DRIVE/Kit/kick.wav\""));
+        assert!(rewritten.contains(
+            "\"library_sample_path\": \"/tmp/S-4/browser/SAMPLES/03_USB_DRIVE/Kit/kick.wav\""
+        ));
         assert!(rewritten.contains("\"label\": \"/tmp/S-4/browser/SAMPLES/02_USER/Kit/kick.wav\""));
         assert_eq!(counts["/tmp/S-4/browser/SAMPLES/02_USER/Kit/kick.wav"], 1);
     }

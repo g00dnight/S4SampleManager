@@ -37,19 +37,24 @@ pub fn execute_project_updates(
 
     if let Err(error) = transfer::verify_committed_copies(&plan) {
         plan.status = TransferPlanStatus::CopyFailed;
-        plan.errors
-            .push(format!("Copy verification failed before project update: {error}"));
+        plan.errors.push(format!(
+            "Copy verification failed before project update: {error}"
+        ));
         plan_store::save(plans_directory, &plan)?;
-        report_progress(project_progress(&plan, "", 0, plan.project_updates.len(), Some(error)));
+        report_progress(project_progress(
+            &plan,
+            "",
+            0,
+            plan.project_updates.len(),
+            Some(error),
+        ));
         return Ok(plan);
     }
 
     if plan.status == TransferPlanStatus::CopiesVerified {
         let mappings = active_mappings(&plan);
-        let current_preview = projects::scan_project_references(
-            &plan.s4_root.as_path().join("PROJECTS"),
-            &mappings,
-        );
+        let current_preview =
+            projects::scan_project_references(&plan.s4_root.as_path().join("PROJECTS"), &mappings);
         match current_preview {
             Ok(current) if previews_match(&plan.project_updates, &current) => {}
             Ok(_) => {
@@ -104,7 +109,10 @@ pub fn execute_project_updates(
             Err(error) => {
                 plan.project_updates[index].status = ProjectUpdateStatus::Failed;
                 plan.project_updates[index].error = Some(error.clone());
-                fail_project_stage(&mut plan, format!("Project update failed for {project_path}: {error}"));
+                fail_project_stage(
+                    &mut plan,
+                    format!("Project update failed for {project_path}: {error}"),
+                );
                 plan_store::save(plans_directory, &plan)?;
                 report_progress(project_progress(
                     &plan,
@@ -128,13 +136,7 @@ pub fn execute_project_updates(
     }
     plan.status = TransferPlanStatus::ReadyForDeletion;
     plan_store::save(plans_directory, &plan)?;
-    report_progress(project_progress(
-        &plan,
-        "",
-        total_items,
-        total_items,
-        None,
-    ));
+    report_progress(project_progress(&plan, "", total_items, total_items, None));
     Ok(plan)
 }
 
@@ -150,31 +152,32 @@ fn update_project_file(
     if metadata.file_type().is_symlink() || !metadata.is_file() {
         return Err("Project JSON must be a regular file".to_owned());
     }
-    let backup_path = project_backup_path(
-        plans_directory,
-        &plan.id,
-        &project.project_relative_path,
-    )?;
+    let backup_path =
+        project_backup_path(plans_directory, &plan.id, &project.project_relative_path)?;
     let replacements: HashMap<_, _> = project
         .replacements
         .iter()
         .map(|replacement| (replacement.old_path.clone(), replacement.new_path.clone()))
         .collect();
-    let current_contents = fs::read(&project_path)
-        .map_err(|error| format!("Cannot read project JSON: {error}"))?;
+    let current_contents =
+        fs::read(&project_path).map_err(|error| format!("Cannot read project JSON: {error}"))?;
 
     let updated_contents = if let Some(backup_contents) = read_backup_if_present(&backup_path)? {
-        let (updated, counts) = projects::rewrite_library_sample_paths(&backup_contents, &replacements)?;
+        let (updated, counts) =
+            projects::rewrite_library_sample_paths(&backup_contents, &replacements)?;
         validate_reference_counts(&counts, plan, project)?;
         if current_contents == updated {
             return Ok(backup_path.display().to_string());
         }
         if current_contents != backup_contents {
-            return Err("Project changed after its backup was created; leaving it untouched".to_owned());
+            return Err(
+                "Project changed after its backup was created; leaving it untouched".to_owned(),
+            );
         }
         updated
     } else {
-        let (updated, counts) = projects::rewrite_library_sample_paths(&current_contents, &replacements)?;
+        let (updated, counts) =
+            projects::rewrite_library_sample_paths(&current_contents, &replacements)?;
         validate_reference_counts(&counts, plan, project)?;
         create_backup(&backup_path, &current_contents, &metadata)?;
         updated
@@ -210,13 +213,20 @@ fn safe_project_path(s4_root: &Path, relative_path: &str) -> Result<PathBuf, Str
     let mut current = project_root.clone();
     for (index, component) in components.iter().enumerate() {
         current.push(*component);
-        let metadata = fs::symlink_metadata(&current)
-            .map_err(|error| format!("Cannot access project path {}: {error}", current.display()))?;
+        let metadata = fs::symlink_metadata(&current).map_err(|error| {
+            format!("Cannot access project path {}: {error}", current.display())
+        })?;
         if metadata.file_type().is_symlink() {
-            return Err(format!("Project path contains a symbolic link: {}", current.display()));
+            return Err(format!(
+                "Project path contains a symbolic link: {}",
+                current.display()
+            ));
         }
         if index + 1 < components.len() && !metadata.is_dir() {
-            return Err(format!("Project path parent is not a folder: {}", current.display()));
+            return Err(format!(
+                "Project path parent is not a folder: {}",
+                current.display()
+            ));
         }
         if index + 1 == components.len() && !metadata.is_file() {
             return Err(format!("Project JSON is not a file: {}", current.display()));
@@ -236,7 +246,11 @@ fn project_backup_path(
     plan_id: &str,
     project_relative_path: &str,
 ) -> Result<PathBuf, String> {
-    if plan_id.is_empty() || !plan_id.chars().all(|character| character.is_ascii_alphanumeric() || character == '-') {
+    if plan_id.is_empty()
+        || !plan_id
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '-')
+    {
         return Err("Transfer plan ID is unsafe for a backup filename".to_owned());
     }
     let components: Vec<_> = project_relative_path.split('/').collect();
@@ -268,14 +282,13 @@ fn project_backup_path(
 
 fn ensure_directory(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
-            Err(format!("Project backup folder is not a regular directory: {}", path.display()))
-        }
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => Err(format!(
+            "Project backup folder is not a regular directory: {}",
+            path.display()
+        )),
         Ok(_) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            fs::create_dir(path)
-                .map_err(|error| format!("Cannot create project backup folder: {error}"))
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => fs::create_dir(path)
+            .map_err(|error| format!("Cannot create project backup folder: {error}")),
         Err(error) => Err(format!("Cannot inspect project backup folder: {error}")),
     }
 }
@@ -349,9 +362,11 @@ fn validate_reference_counts(
         .iter()
         .map(|replacement| (replacement.old_path.clone(), replacement.occurrences))
         .collect();
-    for file in plan.files.iter().filter(|file| {
-        file.collision_resolution != Some(CollisionResolution::Skip)
-    }) {
+    for file in plan
+        .files
+        .iter()
+        .filter(|file| file.collision_resolution != Some(CollisionResolution::Skip))
+    {
         let path = file.mapping.old_reference.as_str();
         let expected_count = expected.get(path).copied().unwrap_or(0);
         let actual_count = counts.get(path).copied().unwrap_or(0);
@@ -360,12 +375,12 @@ fn validate_reference_counts(
         }
     }
     for replacement in &project.replacements {
-        let actual_count = counts
-            .get(&replacement.old_path)
-            .copied()
-            .unwrap_or(0);
+        let actual_count = counts.get(&replacement.old_path).copied().unwrap_or(0);
         if actual_count != replacement.occurrences {
-            return Err(format!("Project reference count changed for {}", replacement.old_path));
+            return Err(format!(
+                "Project reference count changed for {}",
+                replacement.old_path
+            ));
         }
     }
     Ok(())
@@ -381,10 +396,13 @@ fn active_mappings(plan: &TransferPlan) -> Vec<super::models::SampleMapping> {
 
 fn previews_match(expected: &[ProjectUpdatePreview], actual: &[ProjectUpdatePreview]) -> bool {
     expected.len() == actual.len()
-        && expected.iter().zip(actual).all(|(expected_project, actual_project)| {
-            expected_project.project_relative_path == actual_project.project_relative_path
-                && expected_project.replacements == actual_project.replacements
-        })
+        && expected
+            .iter()
+            .zip(actual)
+            .all(|(expected_project, actual_project)| {
+                expected_project.project_relative_path == actual_project.project_relative_path
+                    && expected_project.replacements == actual_project.replacements
+            })
 }
 
 fn fail_project_stage(plan: &mut TransferPlan, error: String) {
@@ -456,9 +474,8 @@ mod tests {
 
         let completed = execute_project_updates(plans.path(), &plan.id, |_| {}).unwrap();
         let project_path = s4.path().join("PROJECTS/Track.s4project/project.json");
-        let backup_path = PathBuf::from(
-            completed.project_updates[0].backup_path.as_deref().unwrap(),
-        );
+        let backup_path =
+            PathBuf::from(completed.project_updates[0].backup_path.as_deref().unwrap());
         assert_eq!(
             backup_path,
             plans
@@ -471,7 +488,10 @@ mod tests {
         let updated = fs::read_to_string(&project_path).unwrap();
         let backup = fs::read_to_string(&backup_path).unwrap();
         assert_eq!(completed.status, TransferPlanStatus::ReadyForDeletion);
-        assert_eq!(completed.project_updates[0].status, ProjectUpdateStatus::Updated);
+        assert_eq!(
+            completed.project_updates[0].status,
+            ProjectUpdateStatus::Updated
+        );
         assert_eq!(updated.matches("/03_USB_DRIVE/Kit/kick.wav").count(), 1);
         assert!(updated.contains("\"label\": \"/tmp/S-4/browser/SAMPLES/02_USER/Kit/kick.wav\""));
         assert!(backup.contains("/02_USER/Kit/kick.wav"));
@@ -487,7 +507,8 @@ mod tests {
         let plans = tempdir().unwrap();
         fs::create_dir_all(s4.path().join("SAMPLES/Kit")).unwrap();
         fs::write(s4.path().join("SAMPLES/Kit/kick.wav"), b"kick-data").unwrap();
-        let project_contents = br#"{"disc":{"library_sample_path":"/tmp/S-4/browser/SAMPLES/02_USER/Kit/kick.wav"}}"#;
+        let project_contents =
+            br#"{"disc":{"library_sample_path":"/tmp/S-4/browser/SAMPLES/02_USER/Kit/kick.wav"}}"#;
         for project in ["First.s4project", "Second.s4project"] {
             let project_directory = s4.path().join("PROJECTS").join(project);
             fs::create_dir_all(&project_directory).unwrap();
@@ -589,7 +610,10 @@ mod tests {
         let recovered = execute_project_updates(plans.path(), &plan.id, |_| {}).unwrap();
         assert_eq!(completed.status, TransferPlanStatus::ReadyForDeletion);
         assert_eq!(recovered.status, TransferPlanStatus::ReadyForDeletion);
-        assert_eq!(recovered.project_updates[0].status, ProjectUpdateStatus::Updated);
+        assert_eq!(
+            recovered.project_updates[0].status,
+            ProjectUpdateStatus::Updated
+        );
     }
 
     #[test]

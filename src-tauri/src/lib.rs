@@ -12,6 +12,8 @@ pub fn run() {
             commands::validate_storage_folder_name,
             commands::validate_usb_destination,
             commands::scan_sample_tree,
+            commands::scan_unused_samples,
+            commands::delete_unused_samples,
             commands::create_transfer_plan,
             commands::get_transfer_plan,
             commands::list_transfer_plans,
